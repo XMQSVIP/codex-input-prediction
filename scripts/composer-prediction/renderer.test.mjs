@@ -167,5 +167,56 @@ test('local composer predictions', async (t) => {
     }
     assert.deepEqual(await page.evaluate(() => Object.keys(handlers)), []);
   });
+  await t.test(
+    'relay settings apply to one turn, skip disabled predictions and ignore late callbacks',
+    async () => {
+      for (const kind of ['valid', 'disabled', 'zero', 'fallback', 'stale']) {
+        await init();
+        await begin();
+        const result = await page.evaluate((kind) => {
+          let lookup;
+          window.__requestRelayPredictionConfig = (body) => {
+            lookup = JSON.parse(body);
+          };
+          respond({
+            thread: {
+              id: 'A',
+              modelProvider: 'custom',
+              model: 'current',
+              status: { type: 'idle' },
+            },
+          });
+          if (kind === 'stale')
+            editor.dispatchEvent(new InputEvent('beforeinput', { bubbles: true }));
+          const settings = {
+            enabled: kind !== 'disabled',
+            model: 'chosen',
+            effort: 'high',
+            prompt: 'dynamic test',
+            rate: kind === 'zero' ? 0 : 1,
+          };
+          instance.configure(lookup.id, kind === 'fallback' ? null : settings);
+          instance.configure(lookup.id, settings);
+          delete window.__requestRelayPredictionConfig;
+          return { lookup, methods: calls.map((x) => x.method), params: calls.at(-1).params };
+        }, kind);
+        assert.equal(result.lookup.model, 'current');
+        assert.equal(result.lookup.provider, 'custom');
+        if (kind === 'valid') {
+          assert.deepEqual(result.methods, ['thread/read', 'thread/sample']);
+          assert.equal(result.params.effort, 'high');
+          assert.equal(result.params.model, 'chosen');
+          assert.equal(result.params.prompt, 'dynamic test');
+          await page.evaluate(() => suggest('字'.repeat(230)));
+          assert.equal((await hint()).length, 230);
+        } else if (kind === 'fallback') {
+          assert.deepEqual(result.methods, ['thread/read', 'thread/sample']);
+          assert.equal(result.params.model, undefined);
+          assert.notEqual(result.params.prompt, 'dynamic test');
+        } else assert.deepEqual(result.methods, ['thread/read']);
+        await reset();
+      }
+    },
+  );
   assert.deepEqual(errors, []);
 });

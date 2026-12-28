@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { attach, installPrediction } from './renderer.mjs';
+import { relayConfig } from './config.mjs';
 
 const expression = '(' + attach.toString() + ')(' + installPrediction.toString() + ')';
 
@@ -34,6 +35,7 @@ export function connect(child, onReady = () => {}) {
     closed = true;
     for (const finish of pending.values()) finish(null);
     pending.clear();
+    for (const page of pages.values()) page.lookup?.abort();
     pages.clear();
   }
   child.once('exit', close);
@@ -74,9 +76,37 @@ export function connect(child, onReady = () => {}) {
         await send('Target.attachToTarget', { targetId: page.id, flatten: true })
       ).sessionId;
       await send('Page.enable', {}, page.session);
+      await send('Runtime.enable', {}, page.session);
+      await send('Runtime.addBinding', { name: '__requestRelayPredictionConfig' }, page.session);
       await install(page);
     } catch {
       pages.delete(page.id);
+    }
+  }
+  async function deliver(page, params) {
+    if (params.payload.length > 1024) return;
+    const lookup = new AbortController();
+    try {
+      const query = JSON.parse(params.payload);
+      if (!/^[0-9a-f-]{36}$/i.test(query.id)) return;
+      page.lookup?.abort();
+      page.lookup = lookup;
+      const config = await relayConfig(query, process.env, lookup.signal);
+      if (lookup.signal.aborted) return;
+      if (page.context !== params.executionContextId || !pages.has(page.id)) return;
+      const args = JSON.stringify([query.id, config]);
+      await send(
+        'Runtime.evaluate',
+        {
+          contextId: page.context,
+          expression: 'window.__relayComposerPrediction?.configure(...' + args + ')',
+        },
+        page.session,
+      );
+    } catch {
+      /* A closed window or a navigation discards the pending lookup. */
+    } finally {
+      if (page.lookup === lookup) page.lookup = null;
     }
   }
   function receive(m) {
@@ -87,11 +117,30 @@ export function connect(child, onReady = () => {}) {
     }
     if (m.method === 'Target.targetCreated' || m.method === 'Target.targetInfoChanged')
       void open(m.params.targetInfo);
-    if (m.method === 'Target.targetDestroyed') pages.delete(m.params.targetId);
-    if (m.method === 'Page.frameNavigated' && !m.params.frame.parentId) {
-      const page = [...pages.values()].find((p) => p.session === m.sessionId);
-      if (page) void install(page);
+    if (m.method === 'Target.targetDestroyed') {
+      pages.get(m.params.targetId)?.lookup?.abort();
+      pages.delete(m.params.targetId);
     }
+    if (!m.sessionId) return;
+    const page = [...pages.values()].find((p) => p.session === m.sessionId);
+    if (!page) return;
+    if (m.method === 'Runtime.executionContextCreated') {
+      const c = m.params.context;
+      if (c.origin === 'app://-' && c.auxData?.isDefault && c.auxData.frameId === page.id)
+        page.context = c.id;
+    }
+    if (m.method === 'Runtime.executionContextsCleared') {
+      page.context = undefined;
+      page.lookup?.abort();
+    }
+    if (
+      m.method === 'Runtime.bindingCalled' &&
+      m.params.name === '__requestRelayPredictionConfig' &&
+      page.context &&
+      m.params.executionContextId === page.context
+    )
+      void deliver(page, m.params);
+    if (m.method === 'Page.frameNavigated' && !m.params.frame.parentId) void install(page);
   }
   reader.setEncoding('utf8').on('data', (chunk) => {
     const frames = (buffer + chunk).split('\0');

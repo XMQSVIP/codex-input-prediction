@@ -113,6 +113,34 @@ export function installPrediction(bus, server, timeoutMs = 30000) {
       if (active === job) clear();
     });
   }
+  function configure(id, config) {
+    const job = active;
+    if (!job || job.pending !== 'config' || id !== job.id) return;
+    clearTimeout(job.timer);
+    if (
+      !eligible(job) ||
+      !document.hasFocus() ||
+      config?.enabled === false ||
+      (config && Math.random() >= config.rate)
+    )
+      return clear();
+    job.maxLength = config ? 240 : 160;
+    request(job, 'thread/sample', {
+      threadId: job.threadId,
+      expectedTurnId: job.turnId,
+      prompt: config?.prompt ?? prompt,
+      ...(config?.model ? { model: config.model } : {}),
+      ...(config?.effort ? { effort: config.effort } : {}),
+      disableMcp: true,
+      threadSource: 'composer_predictions',
+      turnTrigger: 'composer_predictions',
+      responsesapiClientMetadata: {
+        prediction_source_thread_id: job.threadId,
+        prediction_source_turn_id: job.turnId,
+        prediction_trigger: 'live',
+      },
+    });
+  }
   function response({ hostId, message }) {
     const job = active;
     if (!job?.pending || hostId !== 'local' || message?.id !== job.id) return;
@@ -132,19 +160,22 @@ export function installPrediction(bus, server, timeoutMs = 30000) {
         thread.status?.type !== 'idle'
       )
         return clear();
-      request(job, 'thread/sample', {
-        threadId: job.threadId,
-        expectedTurnId: job.turnId,
-        prompt,
-        disableMcp: true,
-        threadSource: 'composer_predictions',
-        turnTrigger: 'composer_predictions',
-        responsesapiClientMetadata: {
-          prediction_source_thread_id: job.threadId,
-          prediction_source_turn_id: job.turnId,
-          prediction_trigger: 'live',
-        },
-      });
+      job.pending = 'config';
+      const id = (job.id = crypto.randomUUID());
+      if (!thread.model || !window.__requestRelayPredictionConfig) return configure(id, null);
+      job.timer = setTimeout(() => configure(id, null), 13500);
+      try {
+        window.__requestRelayPredictionConfig(
+          JSON.stringify({
+            id,
+            threadId: job.threadId,
+            provider: thread.modelProvider,
+            model: thread.model,
+          }),
+        );
+      } catch {
+        configure(id, null);
+      }
       return;
     }
     if (result.sourceTurnId !== job.turnId || typeof result.text !== 'string') return clear();
@@ -157,7 +188,7 @@ export function installPrediction(bus, server, timeoutMs = 30000) {
     if (
       typeof suggestion !== 'string' ||
       !suggestion.trim() ||
-      suggestion.length > 160 ||
+      [...suggestion].length > job.maxLength ||
       /[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]/.test(suggestion) ||
       suggestion.trim().startsWith('/')
     )
@@ -268,5 +299,5 @@ export function installPrediction(bus, server, timeoutMs = 30000) {
     delete window.__relayComposerPrediction;
   }
   listen('pagehide', dispose);
-  return { dispose };
+  return { dispose, configure };
 }
