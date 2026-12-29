@@ -8,12 +8,17 @@
 
 **[下载最新版 Codex 输入预测](https://github.com/XMQSVIP/codex-input-prediction/releases/latest)**
 
-在发行页的 Assets 区域选择 Windows x64 单文件版或 macOS 安装包。macOS 的 DMG 和 ZIP 二选一即可。Source code 是源码，普通用户无需下载。
+| 系统 | 直接下载 |
+| --- | --- |
+| Windows x64 | [单文件 EXE](https://github.com/XMQSVIP/codex-input-prediction/releases/latest/download/CodexInputPrediction-Windows.exe) |
+| macOS（Apple 芯片和 Intel） | [DMG 安装包](https://github.com/XMQSVIP/codex-input-prediction/releases/latest/download/CodexInputPrediction-macOS.dmg) 或 [ZIP 压缩包](https://github.com/XMQSVIP/codex-input-prediction/releases/latest/download/CodexInputPrediction-macOS.zip) |
+
+macOS 的 DMG 和 ZIP 二选一即可。可用 [SHA-256 校验清单](https://github.com/XMQSVIP/codex-input-prediction/releases/latest/download/SHA256SUMS.txt) 检查下载文件。发行页的 Source code 是源码，普通用户无需下载。
 
 先保存工作，等进行中的任务结束，完全退出 Codex。以后从输入预测启动器打开桌面即可。要恢复原有行为，退出后直接打开官方桌面。
 
-- **macOS** 打开 `Codex输入预测-macOS.dmg`，把「Codex 输入预测」拖入「应用程序」后双击。也可以解压 ZIP。菜单栏「预测」显示连接状态和最近一次配置结果。按 **⌘⌥P** 切换当前窗口的预测。
-- **Windows x64 单文件版** 双击 `Codex输入预测.exe`。程序内置 QuickJS-NG 和预测脚本，无需解压、安装 Node.js 或保留其他运行时文件。启动后点按任务栏通知区域的蓝色星光图标，可查看连接状态和最近一次预测模式。若图标被折叠，点击任务栏右侧的 **∧** 展开。按 **Ctrl+Alt+P** 切换预测。
+- **macOS** 打开下载的 DMG，把「Codex 输入预测」拖入「应用程序」后双击。也可以解压 ZIP。菜单栏「预测」显示连接状态和最近一次配置结果。按 **⌘⌥P** 切换当前窗口的预测。
+- **Windows x64 单文件版** 双击下载的 EXE。程序内置 QuickJS-NG 和预测脚本，无需解压、安装 Node.js 或保留其他运行时文件。启动后点按任务栏通知区域的蓝色星光图标，可查看连接状态和最近一次预测模式。若图标被折叠，点击任务栏右侧的 **∧** 展开。按 **Ctrl+Alt+P** 切换预测。
 
 在 Windows 上，启动器按应用包标识匹配当前用户的开始菜单和应用清单。多个入口共用同一程序时，优先选择开始菜单登记的入口。清单路径支持正斜杠和反斜杠。启动器使用 [Invoke-CommandInDesktopPackage](https://learn.microsoft.com/en-us/powershell/module/appx/invoke-commandindesktoppackage) 在应用包环境中启动同一个启动器，再打开桌面并传递私有管道。需要系统自带的 Windows PowerShell 和 Appx 模块可用。未安装商店版时，可手动选择独立安装的桌面主程序。不要直接选择受保护的 WindowsApps 文件或修改其权限。此版本已交叉编译，尚未在 Windows 实机验收。如有异常请记录完整提示与错误码。
 
