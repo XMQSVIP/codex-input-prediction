@@ -43,8 +43,8 @@ const cachedConfig = createConfigCache({
 
 async function relayConfig(query, signal) {
   try {
-    const local = selectProvider(parse(hostConfig()), hostEnv);
-    if (!local || signal.aborted || local.name !== query.provider) return null;
+    const local = selectProvider(parse(hostConfig()), query.provider, hostEnv);
+    if (!local || signal.aborted) return null;
     const model = query.model ?? local.model;
     if (!validModel(model) || !/^[\da-f-]{36}$/i.test(query.threadId)) return null;
     const root = local.base.replace(/\/+$/, '');

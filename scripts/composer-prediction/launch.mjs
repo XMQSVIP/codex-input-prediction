@@ -52,7 +52,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error('请先在「应用程序」目录安装 Codex 桌面版。');
     process.exit(1);
   }
-  if (!gui) console.log('启动 Codex 输入预测。每轮预测将额外调用一次当前自定义供应商，请保留此终端窗口。');
+  if (!gui) console.log('启动 Codex 输入预测。每轮预测将额外调用一次当前会话的供应商，请保留此终端窗口。');
   let ready = false;
   // Electron checks its single-instance lock before the desktop reads CODEX_HOME.
   const args = ['--remote-debugging-pipe'];

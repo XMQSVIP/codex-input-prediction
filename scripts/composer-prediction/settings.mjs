@@ -1,12 +1,14 @@
 import defaults from './defaults.json' with { type: 'json' };
 
 export const validModel = (id) => typeof id === 'string' && /^[A-Za-z0-9_.:/-]{1,128}$/.test(id);
-export function selectProvider(data, getenv) {
-  const name = data.model_provider ?? 'custom';
-  if (typeof name !== 'string' || name === 'openai' || !Object.hasOwn(data.model_providers ?? {}, name))
-    return null;
-  const p = data.model_providers[name];
-  if (p.requires_openai_auth || (p.wire_api ?? 'responses') !== 'responses') return null;
+// The thread can use a different provider from the global default. Resolve
+// only its exact table key; never guess by display name or use another key.
+export function selectProvider(data, name, getenv) {
+  if (typeof name !== 'string' || !name.trim()) return null;
+  const providers = data?.model_providers;
+  if (!providers || !Object.hasOwn(providers, name)) return null;
+  const p = providers[name];
+  if (!p || p.requires_openai_auth || (p.wire_api ?? 'responses') !== 'responses') return null;
   const { base_url: base, experimental_bearer_token: token, env_key: keyName } = p;
   if (typeof base !== 'string' || (token && keyName)) return null;
   const key = token || (typeof keyName === 'string' && getenv(keyName));

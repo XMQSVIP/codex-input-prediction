@@ -130,3 +130,87 @@ test('follows the configured HTTPS base and never accepts a URL or key from the 
   }
   assert.equal(request.mock.callCount(), 4);
 });
+
+test('resolves the exact thread provider without depending on the global default', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'prediction-'));
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  const teamKey = randomUUID();
+  const env = { CODEX_HOME: dir, TEAM_KEY: teamKey };
+  const firstKey = randomUUID();
+  const tables = [
+    '[model_providers.custom]',
+    'base_url = "https://default.test/v1"',
+    'experimental_bearer_token = "unused-default"',
+    '[model_providers.OpenAI]',
+    'name = "Friendly relay"',
+    'base_url = "https://first.test/v1"',
+    'experimental_bearer_token = "' + firstKey + '"',
+    '[model_providers."团队.relay"]',
+    'base_url = "https://second.test/team"',
+    'env_key = "TEAM_KEY"',
+    '[model_providers.oauth]',
+    'requires_openai_auth = true',
+    'base_url = "https://ignored.test/v1"',
+    'env_key = "TEAM_KEY"',
+  ].join('\n');
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push([url.href, options.headers.authorization]);
+    return Response.json({ is_enabled: true, prompt_with_schema: url.hostname });
+  });
+  const lookup = (provider) =>
+    relayConfig({ provider, model: 'demo', threadId: randomUUID() }, env);
+
+  const file = join(dir, 'config.toml');
+  await writeFile(file, tables);
+  assert.equal((await lookup('OpenAI'))?.prompt, 'first.test');
+  await writeFile(file, 'model_provider = "custom"\n' + tables);
+  assert.equal((await lookup('团队.relay'))?.prompt, 'second.test');
+  assert.equal((await lookup('团队.relay'))?.prompt, 'second.test');
+  assert.equal((await lookup('OpenAI'))?.prompt, 'first.test');
+  for (const provider of [
+    'missing',
+    'Friendly relay',
+    'OPENAI',
+    'openai',
+    'oauth',
+    'constructor',
+    '',
+    undefined,
+  ]) {
+    assert.equal(await lookup(provider), null);
+  }
+  delete env.TEAM_KEY;
+  assert.equal(await lookup('团队.relay'), null);
+  assert.deepEqual(calls, [
+    ['https://first.test/v1/predictions/config?model=demo', 'Bearer ' + firstKey],
+    ['https://second.test/team/predictions/config?model=demo', 'Bearer ' + teamKey],
+    ['https://first.test/v1/predictions/config?model=demo', 'Bearer ' + firstKey],
+  ]);
+});
+
+test('openai uses only explicitly matched relay credentials', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'prediction-'));
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  const env = { CODEX_HOME: dir, OPENAI_API_KEY: randomUUID(), RELAY_KEY: randomUUID() };
+  const query = { provider: 'openai', model: 'demo', threadId: randomUUID() };
+  const file = join(dir, 'config.toml');
+  const table = '[model_providers.openai]\nbase_url="https://relay.test/v1"\n';
+  const request = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.hostname, 'relay.test');
+    assert.equal(options.headers.authorization, 'Bearer ' + env.RELAY_KEY);
+    return Response.json(config);
+  });
+  for (const text of [
+    'model_provider="openai"',
+    table,
+    table + 'requires_openai_auth=true\nenv_key="RELAY_KEY"',
+  ]) {
+    await writeFile(file, text);
+    assert.equal(await relayConfig(query, env), null);
+  }
+  assert.equal(request.mock.callCount(), 0);
+  await writeFile(file, table + 'env_key="RELAY_KEY"');
+  assert.equal((await relayConfig(query, env))?.effort, 'high');
+  assert.equal(request.mock.callCount(), 1);
+});

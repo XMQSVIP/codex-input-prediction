@@ -2,7 +2,7 @@
 
 在 Codex 桌面版的空输入框中显示下一条消息建议。按 **Tab** 填入可编辑的草稿，按 **Esc** 忽略。建议不会自动发送。
 
-这是第三方实验工具，需要已能正常对话的自定义 Responses 供应商。每次生成预测都会通过当前供应商额外发起一次带会话上下文的模型请求，可能产生费用。普通模式也消耗模型额度。
+这是第三方实验工具，支持内置 `openai` 和自定义 Responses 供应商，需要先在 Codex 中正常对话。每次生成预测都会通过当前供应商额外发起一次带会话上下文的模型请求，可能产生费用。普通模式也消耗模型额度。
 
 ## 下载与使用
 
@@ -28,11 +28,23 @@ macOS 版复用桌面自带的 Node。安装包内已包含 TOML 解析器，不
 
 ## 增强优先，普通模式自动回退
 
-每次符合条件的回复结束后，启动器先读取用户级 `$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）。使用与会话匹配的自定义 `model_provider`，未设置时只匹配名为 `custom` 的供应商。使用 `experimental_bearer_token` 或启动器环境中 `env_key` 对应的密钥。不会读取其他账户、系统钥匙串或项目里的配置。通过图形界面启动时，终端里临时设置的环境变量可能不可见。
+每次符合条件的回复结束后，启动器先读取用户级 `$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）。按当前会话的供应商 ID 精确匹配 `[model_providers.<ID>]`，区分大小写。即使未设置顶层 `model_provider`，或它指向其他供应商，也能使用当前会话的配置。
+
+例如，会话使用 `OpenAI` 时只读取 `[model_providers.OpenAI]`，使用 `my-relay` 时只读取 `[model_providers.my-relay]`。无需把供应商改名为 `custom`。内置 `openai` 同样可以触发预测，与 `OpenAI` 分开匹配。
+
+启动器使用匹配条目中的 `experimental_bearer_token` 或启动器环境中 `env_key` 对应的密钥。找不到匹配条目或可用密钥时使用普通模式，不会尝试其他供应商的地址和密钥。启动器不读取系统钥匙串或项目配置。通过图形界面启动时，终端里临时设置的环境变量可能不可见。
 
 - **增强模式** 在供应商的 `base_url` 后追加 `/predictions/config?model=当前模型`，使用 HTTPS 或本机回环 HTTP。无需指定域名、端口或路径前缀。请求携带该供应商的 Bearer Key、模型及线程 ID，不含对话正文，不跟随重定向。请只配置可信供应商。旧环境变量 `CODEX_PREDICTION_RELAY_URL` 如有设置，会额外限制地址必须相同。
 - **普通模式** 无可读密钥、配置接口不存在、网络失败、查询超时（5 秒）或响应无效时，使用内置的[官方 5.3 版配置快照](scripts/composer-prediction/defaults.json)。推理强度为 `high`，沿用会话模型，实时采样率为 100%，建议上限 240 字符。两种模式对无输出格式的提示词追加相同的 JSON 格式约束。快照随启动器版本更新，实际推理参数支持取决于桌面与模型。
 - 服务端明确关闭预测、模型被排除或未命中采样时跳过本轮。不会为同一轮重复采样或在模型调用失败后自动重试。仅支持实时预测，不补发历史消息。
+
+内置 `openai` 没有可用的同名中转配置时使用普通模式，由 Codex 自己处理模型请求的身份验证。启动器不会读取 ChatGPT 登录令牌，也不会自动把 `OPENAI_API_KEY` 发给其他供应商。若 Codex 自带的预测也已启用，两套功能可能同时请求建议，可以关闭其中一个以免重复消耗额度。
+
+### 中转站需要提供什么接口
+
+增强模式向当前供应商请求 **`GET {base_url}/predictions/config?model=<模型ID>`**。例如，`base_url` 为 `https://relay.example/v1` 时，请在中转站增加 `GET /v1/predictions/config`，沿用 Responses 的 Bearer 鉴权和模型权限，返回含 `is_enabled` 和提示词的 JSON。这个接口只提供配置。实际生成建议时，启动器调用本机 Codex 的 `thread/sample`，再由 Codex 使用已有的 Responses 接口（通常为 `POST /v1/responses` 或对应的 WebSocket 连接）。中转站无需实现 `/thread/sample`。
+
+**[中转站接入指南](docs/relay.md)** 包含请求示例、响应字段、可接入现有 Node.js 服务的路由、动态配置来源和联调方法。未实现配置接口时，普通模式仍可使用。
 
 ### 本地配置缓存
 
@@ -49,7 +61,7 @@ Windows 和 macOS 都只缓存预测配置与查询结果，预测内容仍由 C
 
 缓存位于用户配置目录的 `input-prediction-cache.json`，默认路径为 `~/.codex/input-prediction-cache.json`。文件保存筛选后的配置、时间、结果类型和配置指纹，不保存密钥原文、会话 ID、对话或生成的建议。重启后按原时间继续计时。写盘失败时仍可在本次运行期间复用。若要立即重新查询，完全退出 Codex 和启动器，删除该缓存文件后重新启动。中转站自身的缓存不受此操作影响。
 
-启动器通过本次启动的 Chromium 私有管道加载脚本，不监听网络端口，不改写官方安装包。脚本可访问桌面会话界面和本地 app-server，使用 `thread/read` 检查元数据，使用 `thread/sample` 生成建议。只处理本地、可见、获焦的普通会话，跳过内置 `openai`、子线程、临时会话与非空输入框。桌面内部接口更新可能导致无法连接。
+启动器通过本次启动的 Chromium 私有管道加载脚本，不监听网络端口，不改写官方安装包。脚本可访问桌面会话界面和本地 app-server，使用 `thread/read` 检查元数据，使用 `thread/sample` 生成建议。只处理本地、可见、获焦的普通会话，跳过子线程、临时会话与非空输入框。桌面内部接口更新可能导致无法连接。
 
 图形版连接后每次启动查询一次 GitHub 最新正式发行版。只提示更新，不自动下载安装。不向 GitHub 传递中转地址、密钥或会话信息。设置 `CODEX_PREDICTION_UPDATES=0` 可关闭检查。
 

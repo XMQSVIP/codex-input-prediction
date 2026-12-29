@@ -153,8 +153,8 @@ export function installPrediction(bus, server, fallback, timeoutMs = 30000) {
         thread?.id !== job.threadId ||
         thread.ephemeral ||
         thread.parentThreadId ||
-        !thread.modelProvider ||
-        thread.modelProvider === 'openai' ||
+        typeof thread.modelProvider !== 'string' ||
+        !thread.modelProvider.trim() ||
         thread.status?.type !== 'idle'
       )
         return clear();

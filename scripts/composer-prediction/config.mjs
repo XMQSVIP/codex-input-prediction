@@ -9,11 +9,15 @@ export { normalize, fallback } from './settings.mjs';
 
 const limit = 96 * 1024;
 
-async function localProvider(home, env, signal) {
+async function localProvider(home, providerId, env, signal) {
   // Only the user's own config determines where credentials may be sent.
   const { parse } = await import('smol-toml');
   const data = parse(await readFile(join(home, 'config.toml'), { encoding: 'utf8', signal }));
-  const provider = selectProvider(data, (name) => Object.hasOwn(env, name) && env[name]);
+  const provider = selectProvider(
+    data,
+    providerId,
+    (name) => Object.hasOwn(env, name) && env[name],
+  );
   if (!provider) return null;
   const { base, name, key } = provider;
   const url = new URL(base);
@@ -85,8 +89,8 @@ export async function relayConfig({ provider, model, threadId }, env = process.e
   try {
     if (typeof threadId !== 'string' || !/^[\da-f-]{36}$/i.test(threadId)) return null;
     const home = env.CODEX_HOME || join(homedir(), '.codex');
-    const local = await localProvider(home, env, signal);
-    if (!local || provider !== local.name) return null;
+    const local = await localProvider(home, provider, env, signal);
+    if (!local) return null;
     model ??= local.model;
     if (!validModel(model)) return null;
     return await cacheFor(home)(local, model, threadId, signal, () =>

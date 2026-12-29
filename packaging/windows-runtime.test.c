@@ -28,16 +28,16 @@ int main(void) {
     JSContext *ctx = JS_NewContext(rt);
     run(ctx,
         "const sent=[], modes=[], requests=[]; let disk=null, clock=10000000; Date.now=()=>clock;"
-        "const hostDigest=s=>'digest-'+JSON.parse(s)[3], hostLoadCache=()=>disk, hostSaveCache=s=>disk=s;"
+        "const hostDigest=s=>'digest-'+JSON.parse(s)[0]+'-'+JSON.parse(s)[3], hostLoadCache=()=>disk, hostSaveCache=s=>disk=s;"
         "const hostWrite=s=>sent.push(JSON.parse(s.slice(0,-1)));"
         "const hostStatus=s=>modes.push(s);"
         "const hostEnv=s=>s==='CODEX_PREDICTION_UPDATES'?'0':undefined;"
         "const hostGet=(...args)=>{requests.push(args);return true};"
-        "const hostConfig=()=> 'model_provider=\"demo\"\\n[model_providers.demo]\\nbase_url=\"https://relay.example/team/api\"\\nexperimental_bearer_token=\"test-only\"';"
+        "let globalDefault='';const hostConfig=()=> globalDefault+'[model_providers.OpenAI]\\nbase_url=\"https://other.example/v1\"\\nexperimental_bearer_token=\"other-only\"\\n[model_providers.demo]\\nbase_url=\"https://relay.example/team/api\"\\nexperimental_bearer_token=\"test-only\"';"
         "const assert=(v,msg)=>{if(!v)throw Error(msg)};"
         "function send(data){dispatch(0,JSON.stringify({sessionId:'s',...data})+'\\0')}"
         "function ack(method,result={}){const m=sent.shift();assert(m?.method===method,'expected '+method);send({id:m.id,result});}"
-        "function lookup(model){send({method:'Runtime.bindingCalled',params:{executionContextId:42,name:'__requestRelayPredictionConfig',payload:JSON.stringify({provider:'demo',id:'a'.repeat(36),threadId:'b'.repeat(36),model})}});}");
+        "function lookup(model,provider='demo'){send({method:'Runtime.bindingCalled',params:{executionContextId:42,name:'__requestRelayPredictionConfig',payload:JSON.stringify({provider,id:'a'.repeat(36),threadId:'b'.repeat(36),model})}});}");
     run(ctx,controller);
     run(ctx,"ack('Target.setDiscoverTargets');send({method:'Target.targetCreated',params:{targetInfo:{type:'page',targetId:'p',url:'app://-/index.html'}}});");
     run(ctx,"ack('Target.attachToTarget',{sessionId:'s'});");
@@ -58,6 +58,11 @@ int main(void) {
     run(ctx,"ack('Runtime.evaluate');clock+=899999;lookup('missing');assert(!requests.length,'early network retry');");
     run(ctx,"ack('Runtime.evaluate');clock++;lookup('missing');assert(requests.length===1,'retry expired');dispatch(requests.shift()[0],'',0);");
     run(ctx,"ack('Runtime.evaluate');");
+    run(ctx,"globalDefault='model_provider=\"demo\"\\n';lookup('missing','OpenAI');"
+            "assert(requests.length===1 && requests[0][1]==='https://other.example/v1/predictions/config?model=missing' && requests[0][2]==='other-only','provider isolation');"
+            "dispatch(requests.shift()[0],JSON.stringify({is_enabled:true,prompt:'other'}),200);");
+    run(ctx,"ack('Runtime.evaluate');lookup('missing','openai');");
+    run(ctx,"assert(!requests.length && sent[0].params.expression.includes('null'),'no provider guessing');ack('Runtime.evaluate');");
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     puts("QuickJS desktop handshake, custom provider, enhanced, fallback and disabled paths passed");

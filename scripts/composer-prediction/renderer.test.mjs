@@ -70,7 +70,7 @@ test('local composer predictions', async (t) => {
   }
   const hint = () => page.evaluate(() => editor.dataset.relaySuggestion);
   const methods = () => page.evaluate(() => calls.map((x) => x.method));
-  await t.test('only visible local completed turns and custom providers', async () => {
+  await t.test('only visible local completed turns with a provider', async () => {
     await init();
     await page.evaluate(() => {
       complete('remote', 'cloud');
@@ -80,8 +80,29 @@ test('local composer predictions', async (t) => {
       complete('1');
     });
     await page.waitForFunction(() => calls.length > 0, null, { timeout: 3000 });
-    await page.evaluate(() => metadata('openai'));
+    await page.evaluate(() => metadata(''));
     assert.deepEqual(await methods(), ['thread/read']);
+    await reset();
+  });
+  await t.test('built-in openai samples once even without a matching relay config', async () => {
+    await init();
+    await begin();
+    const params = await page.evaluate(() => {
+      let query;
+      window.__requestRelayPredictionConfig = (body) => { query = JSON.parse(body); };
+      metadata('openai');
+      instance.configure(query.id, null);
+      delete window.__requestRelayPredictionConfig;
+      complete('1');
+      const params = calls.at(-1).params;
+      suggest('继续');
+      return { query, params };
+    });
+    assert.equal(params.query.provider, 'openai');
+    assert.equal(params.params.prompt, fallback.prompt);
+    assert.equal(params.params.effort, 'high');
+    assert.deepEqual(await methods(), ['thread/read', 'thread/sample']);
+    assert.equal(await hint(), '继续');
     await reset();
   });
   await t.test('Tab only inserts plain text, no submit or duplicate sampling', async () => {
@@ -182,7 +203,7 @@ test('local composer predictions', async (t) => {
           respond({
             thread: {
               id: 'A',
-              modelProvider: 'custom',
+              modelProvider: 'OpenAI',
               model: 'current',
               status: { type: 'idle' },
             },
@@ -202,7 +223,7 @@ test('local composer predictions', async (t) => {
           return { lookup, methods: calls.map((x) => x.method), params: calls.at(-1).params };
         }, kind);
         assert.equal(result.lookup.model, 'current');
-        assert.equal(result.lookup.provider, 'custom');
+        assert.equal(result.lookup.provider, 'OpenAI');
         if (kind === 'valid') {
           assert.deepEqual(result.methods, ['thread/read', 'thread/sample']);
           assert.equal(result.params.effort, 'high');
