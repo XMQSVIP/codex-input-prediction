@@ -139,7 +139,15 @@ if (await handlePredictionConfig(req, res, { authenticateBearer, canUseModel }))
 3. 校验并只返回上表中的配置字段。不得将上游令牌、Cookie、账户 ID 或原始错误正文返回给客户端。如果服务端指定了未授权的预测模型，返回禁用。
 4. 服务端可按账户和登录身份分别缓存配置，切换账户或重新绑定凭据时失效。即使命中缓存，也应重新校验当前 Key、分组与模型权限。没有可用配置时返回 503，或使用中转站维护的静态配置。
 
-## 4. 联调与排错
+## 4. 转发预测请求与检查缓存
+
+配置接口只决定启动器使用哪些参数。普通模式和增强模式都由本机 Codex 发送 Responses 请求。接入静态配置接口不会自动改变上游的缓存和计费方式。
+
+- **识别预测** 检查 `x-codex-turn-metadata` 中的 `thread_source` 和 `turn_trigger`，两者均为 `composer_predictions`。用 `prediction_source_thread_id` 和 `prediction_source_turn_id` 关联来源回复。客户端提供的标识不能单独作为授权或减免用量的依据。
+- **保持会话关联** 对已验证的同一来源，尽量沿用主对话的上游账户、模型和相同的输入前缀。保留父会话的 `prompt_cache_key` 和 `Session-Id`，预测分支使用独立的线程和轮次 ID。如果中转站重新分配上游标识，应使用已核验的上游父会话映射，并保持不同用户之间的隔离。
+- **确认命中量** 在该次预测的 Responses 用量中查看 `usage.input_tokens_details.cached_tokens`。例如，`input_tokens` 为 10000、`cached_tokens` 为 8000，表示这次请求有 80% 的输入命中缓存。上游未返回该字段时，命中量未知。相同的缓存键不能保证命中，也不能证明整次预测免费。详见 [OpenAI 提示词缓存说明](https://developers.openai.com/api/docs/guides/prompt-caching)。
+
+## 5. 联调与排错
 
 将下例中的地址和模型替换为中转站实际允许的值，提前在本机环境中设置 `RELAY_API_KEY`。以下示例使用 Bash 或 zsh。
 
