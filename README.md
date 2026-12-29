@@ -6,18 +6,18 @@
 
 ## 下载与使用
 
-**[下载最新版 Codex 输入预测](https://github.com/XMQSVIP/codex-input-prediction/releases/latest)**
-
-| 系统 | 直接下载 |
+| 系统 | 中文文件名下载 |
 | --- | --- |
-| Windows x64 | [单文件 EXE](https://github.com/XMQSVIP/codex-input-prediction/releases/latest/download/CodexInputPrediction-Windows.exe) |
-| macOS（Apple 芯片和 Intel） | [DMG 安装包](https://github.com/XMQSVIP/codex-input-prediction/releases/latest/download/CodexInputPrediction-macOS.dmg) 或 [ZIP 压缩包](https://github.com/XMQSVIP/codex-input-prediction/releases/latest/download/CodexInputPrediction-macOS.zip) |
+| Windows x64 | [Codex输入预测.exe](https://raw.githubusercontent.com/XMQSVIP/codex-input-prediction/refs/heads/downloads/Codex%E8%BE%93%E5%85%A5%E9%A2%84%E6%B5%8B.exe) |
+| macOS（Apple 芯片和 Intel） | [Codex输入预测-macOS.dmg](https://raw.githubusercontent.com/XMQSVIP/codex-input-prediction/refs/heads/downloads/Codex%E8%BE%93%E5%85%A5%E9%A2%84%E6%B5%8B-macOS.dmg) 或 [Codex输入预测-macOS.zip](https://raw.githubusercontent.com/XMQSVIP/codex-input-prediction/refs/heads/downloads/Codex%E8%BE%93%E5%85%A5%E9%A2%84%E6%B5%8B-macOS.zip) |
 
-macOS 的 DMG 和 ZIP 二选一即可。可用 [SHA-256 校验清单](https://github.com/XMQSVIP/codex-input-prediction/releases/latest/download/SHA256SUMS.txt) 检查下载文件。发行页的 Source code 是源码，普通用户无需下载。
+macOS 任选 DMG 或 ZIP。请用[中文文件名校验清单](https://raw.githubusercontent.com/XMQSVIP/codex-input-prediction/refs/heads/downloads/SHA256SUMS.txt)核对上表中的文件。
+
+如果上表的链接无法访问，可从 [GitHub 最新发行页](https://github.com/XMQSVIP/codex-input-prediction/releases/latest)底部的 Assets 下载相同安装包。GitHub 可能将附件保存为英文文件名，此时请用同一区域的 `SHA256SUMS.txt` 校验。普通用户无需下载 Source code。
 
 **首次使用** 请先安装官方 Codex 桌面版，确认能正常对话。等当前任务结束并保存工作后，完全退出 Codex，再从「Codex 输入预测」启动。要恢复原有行为，退出后直接打开官方桌面。
 
-**升级或分享** 请使用[最新版下载页](https://github.com/XMQSVIP/codex-input-prediction/releases/latest)，旧版安装包链接可能失效。升级时先退出 Codex 和旧启动器。Windows 用户用新版 EXE 替换旧文件，macOS 用户替换「应用程序」里的「Codex 输入预测」。无需替换官方桌面或重新配置中转地址和密钥。
+**升级或分享** 请使用[最新版中文下载链接](https://github.com/XMQSVIP/codex-input-prediction#下载与使用)，旧版安装包链接可能失效。升级时先退出 Codex 和旧启动器。Windows 用户用新版 EXE 替换旧文件，macOS 用户替换「应用程序」里的「Codex 输入预测」。无需替换官方桌面或重新配置中转地址和密钥。
 
 - **macOS** 打开下载的 DMG，把「Codex 输入预测」拖入「应用程序」后双击。也可以解压 ZIP。菜单栏「预测」显示连接状态和最近一次配置结果。按 **⌘⌥P** 切换当前窗口的预测。
 - **Windows x64 单文件版** 双击下载的 EXE。程序内置 QuickJS-NG 和预测脚本，无需解压、安装 Node.js 或保留其他运行时文件。启动后点按任务栏通知区域的蓝色星光图标，可查看连接状态和最近一次预测模式。若图标被折叠，点击任务栏右侧的 **∧** 展开。按 **Ctrl+Alt+P** 切换预测。
@@ -105,6 +105,8 @@ pnpm package windows
 ```
 
 macOS 打包需要 Xcode 命令行工具，生成通用架构的 DMG 和 ZIP。可通过 `MAC_SIGN_IDENTITY` 指定签名身份。Windows 打包使用 Zig 0.14.1，可通过 `ZIG` 指定其可执行文件。首次打包会通过 curl 下载并校验 QuickJS-NG 0.19.0 源码，使用系统自带的 bsdtar 解包（Linux 需安装 bsdtar）。运行 `pnpm package` 同时生成两端产物到 `dist/`。Windows 使用 Chromium 的[继承管道句柄](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/test/chromedriver/net/pipe_builder.cc)连接本次启动的桌面。
+
+发布新版时，将 `dist/` 中的三个中文安装包和对应的 `SHA256SUMS.txt` 同步到 `downloads` 分支根目录。该分支用于上方的中文下载链接。核对安装包与 Release 附件的 SHA-256 一致，分别按实际文件名提供校验清单。
 
 测试在浏览器中模拟桌面事件和 app-server 响应，并用临时供应商检查配置选择、认证与回退。实机验收时分别连接支持和不支持配置接口的供应商，检查 Tab 只填入草稿、手动输入不被覆盖、切换会话不残留旧建议。
 
