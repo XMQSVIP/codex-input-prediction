@@ -51,7 +51,13 @@ test('local composer predictions', async (t) => {
   });
   async function init(timeout = 30000) {
     await page.evaluate(
-      'window.instance=(' + installPrediction.toString() + ')(bus,server,' + JSON.stringify(fallback) + ',' + timeout + ')',
+      'window.instance=(' +
+        installPrediction.toString() +
+        ')(bus,server,' +
+        JSON.stringify(fallback) +
+        ',' +
+        timeout +
+        ')',
     );
   }
   async function reset() {
@@ -89,7 +95,9 @@ test('local composer predictions', async (t) => {
     await begin();
     const params = await page.evaluate(() => {
       let query;
-      window.__requestRelayPredictionConfig = (body) => { query = JSON.parse(body); };
+      window.__requestRelayPredictionConfig = (body) => {
+        query = JSON.parse(body);
+      };
       metadata('openai');
       instance.configure(query.id, null);
       delete window.__requestRelayPredictionConfig;
@@ -240,6 +248,247 @@ test('local composer predictions', async (t) => {
         } else assert.deepEqual(result.methods, ['thread/read']);
         await reset();
       }
+    },
+  );
+  async function waitForRead() {
+    await page.waitForFunction(() => calls.at(-1)?.method === 'thread/read', null, {
+      timeout: 3000,
+    });
+  }
+  async function nextFocus() {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  }
+  await t.test(
+    'a background completion uses catch_up only on return, then deduplicates focus events',
+    async () => {
+      await page.evaluate(() =>
+        Object.defineProperty(document, 'hasFocus', {
+          configurable: true,
+          value: () => false,
+        }),
+      );
+      await init();
+      await page.evaluate(() => complete('1'));
+      await page.waitForTimeout(550);
+      assert.deepEqual(await methods(), []);
+      await page.evaluate(() => {
+        delete document.hasFocus;
+      });
+      await nextFocus();
+      await nextFocus();
+      await waitForRead();
+      const details = await page.evaluate(() => {
+        let query;
+        window.__requestRelayPredictionConfig = (payload) => {
+          query = JSON.parse(payload);
+        };
+        metadata('my-relay');
+        const check = calls.at(-1);
+        respond({ data: [{ id: '1', status: 'completed' }] });
+        instance.configure(query.id, {
+          enabled: true,
+          rate: 0,
+          catchUpRate: 1,
+          prompt: 'on return',
+        });
+        delete window.__requestRelayPredictionConfig;
+        suggest('下一步');
+        return { check, query, sample: calls.at(-1) };
+      });
+      assert.equal(details.check.method, 'thread/turns/list');
+      assert.equal(details.check.params.limit, 1);
+      assert.equal(details.check.params.sortDirection, 'desc');
+      assert.equal(details.query.provider, 'my-relay');
+      assert.equal(details.sample.params.expectedTurnId, '1');
+      assert.equal(details.sample.params.responsesapiClientMetadata.prediction_trigger, 'catch_up');
+      assert.equal(await hint(), '下一步');
+      await page.keyboard.press('Escape');
+      await nextFocus();
+      await page.waitForTimeout(550);
+      assert.deepEqual(await methods(), ['thread/read', 'thread/turns/list', 'thread/sample']);
+      assert.equal(await hint(), undefined);
+      await reset();
+    },
+  );
+
+  await t.test('a conversation switch checks only the newly visible thread', async () => {
+    await page.evaluate(() => {
+      editor.previousElementSibling.dataset.aboveComposerConversationId = 'B';
+    });
+    await init();
+    await page.evaluate(() => complete('1'));
+    await page.waitForTimeout(500);
+    assert.deepEqual(await methods(), []);
+    await page.evaluate(() => {
+      editor.previousElementSibling.dataset.aboveComposerConversationId = 'A';
+    });
+    await waitForRead();
+    const trigger = await page.evaluate(() => {
+      metadata();
+      const random = Math.random;
+      Math.random = () => 0.49;
+      try {
+        respond({ data: [{ id: '1', status: 'completed' }] });
+      } finally {
+        Math.random = random;
+      }
+      suggest('继续');
+      return calls.at(-1).params.responsesapiClientMetadata.prediction_trigger;
+    });
+    assert.equal(trigger, 'catch_up');
+    assert.equal(await hint(), '继续');
+    await reset();
+  });
+
+  await t.test(
+    'catch-up sampling uses the configured rate once, including zero and the fallback boundary',
+    async () => {
+      for (const kind of ['zero', 'miss', 'disabled']) {
+        await init();
+        await waitForRead();
+        await page.evaluate((kind) => {
+          metadata();
+          let query;
+          window.__requestRelayPredictionConfig = (body) => {
+            query = JSON.parse(body);
+          };
+          respond({ data: [{ id: '1', status: 'completed' }] });
+          const random = Math.random;
+          Math.random = () => 0.5;
+          try {
+            instance.configure(
+              query.id,
+              kind === 'miss'
+                ? null
+                : {
+                    enabled: kind !== 'disabled',
+                    rate: 1,
+                    catchUpRate: kind === 'zero' ? 0 : 1,
+                    prompt: 'test',
+                  },
+            );
+          } finally {
+            Math.random = random;
+            delete window.__requestRelayPredictionConfig;
+          }
+        }, kind);
+        await nextFocus();
+        await page.waitForTimeout(540);
+        assert.deepEqual(await methods(), ['thread/read', 'thread/turns/list'], kind);
+        await reset();
+      }
+    },
+  );
+
+  await t.test(
+    'returning with a draft or an active turn does not generate a suggestion',
+    async () => {
+      await init();
+      await page.keyboard.insertText('先保留我的草稿');
+      await nextFocus();
+      await page.waitForTimeout(550);
+      assert.equal(await page.evaluate(() => editor.textContent), '先保留我的草稿');
+      assert.deepEqual(await methods(), []);
+      await reset();
+      await init();
+      await waitForRead();
+      await page.evaluate(() =>
+        respond({ thread: { id: 'A', modelProvider: 'custom', status: { type: 'active' } } }),
+      );
+      assert.deepEqual(await methods(), ['thread/read']);
+      await reset();
+    },
+  );
+
+  await t.test(
+    'restoring a hidden page honors the relay catch-up rate independently of live',
+    async () => {
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      });
+      await init();
+      await page.evaluate(() => complete('1'));
+      await page.waitForTimeout(510);
+      assert.deepEqual(await methods(), []);
+      await page.evaluate(() => {
+        delete document.visibilityState;
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await waitForRead();
+      await page.evaluate(() => {
+        let query;
+        window.__requestRelayPredictionConfig = (body) => {
+          query = JSON.parse(body);
+        };
+        metadata();
+        respond({ data: [{ id: '1', status: 'completed' }] });
+        instance.configure(query.id, { enabled: true, rate: 0, catchUpRate: 1, prompt: 'test' });
+        delete window.__requestRelayPredictionConfig;
+        suggest('已恢复');
+      });
+      assert.equal(await hint(), '已恢复');
+      await reset();
+    },
+  );
+
+  await t.test('rejects stale, failed, in-progress, automation and compaction turns', async () => {
+    for (const turn of [
+      { id: 'new', status: 'completed' },
+      { id: '1', status: 'failed' },
+      { id: '1', status: 'inProgress' },
+      { id: '1', status: 'completed', turnTrigger: 'automation_cron_run' },
+      { id: '1', status: 'completed', items: [{ type: 'contextCompaction' }] },
+    ]) {
+      await init();
+      await waitForRead();
+      await page.evaluate((turn) => {
+        metadata();
+        respond({ data: [turn] });
+      }, turn);
+      assert.deepEqual(await methods(), ['thread/read', 'thread/turns/list']);
+      await reset();
+    }
+  });
+
+  await t.test(
+    'a new turn during catch-up cancels the check and still samples live on completion',
+    async () => {
+      await init();
+      await waitForRead();
+      await page.evaluate(() => {
+        metadata();
+        const old = calls.at(-1).id;
+        handlers['mcp-notification']({
+          hostId: 'local',
+          method: 'turn/started',
+          params: { threadId: 'A', turn: { id: '2' } },
+        });
+        respond({ data: [{ id: '1', status: 'completed' }] }, old);
+        document.querySelector('[data-response-update-thread="A"]').dataset.responseUpdateTurn =
+          '2';
+        complete('2');
+      });
+      await waitForRead();
+      const sample = await page.evaluate(() => {
+        metadata();
+        suggest('验证', '2');
+        return calls.at(-1);
+      });
+      assert.equal(sample.params.responsesapiClientMetadata.prediction_trigger, 'live');
+      assert.equal(sample.params.expectedTurnId, '2');
+      assert.deepEqual(await methods(), [
+        'thread/read',
+        'thread/turns/list',
+        'thread/read',
+        'thread/sample',
+      ]);
+      await page.evaluate(() => {
+        document.querySelector('[data-response-update-thread="A"]').dataset.responseUpdateTurn =
+          '1';
+      });
+      await reset();
     },
   );
   assert.deepEqual(errors, []);

@@ -14,6 +14,7 @@ const success = {
     is_enabled: true,
     prompt_with_schema: '动态配置',
     live_sample_rate: 0.3,
+    catch_up_sample_rate: 0.4,
     ignored: 'private',
   }),
 };
@@ -156,4 +157,30 @@ test('a new client reads disk, then detects provider, URL, token and model chang
   await config('https://other.test');
   await next(query, env);
   assert.equal(http.mock.callCount(), 5);
+});
+
+test('old enabled configuration without catch-up rate is refreshed once', async () => {
+  let disk,
+    calls = 0;
+  const restart = () =>
+    createConfigCache({
+      digest,
+      load: () => disk,
+      save: (s) => {
+        disk = s;
+      },
+    });
+  const initial = restart();
+  const query = (lookup) =>
+    lookup(local, 'model', thread, null, async () => {
+      calls++;
+      return success;
+    });
+  await query(initial);
+  const previous = JSON.parse(disk);
+  delete previous.config.catchUpRate;
+  disk = JSON.stringify(previous);
+  assert.equal((await query(restart())).catchUpRate, 0.4);
+  assert.equal((await query(restart())).catchUpRate, 0.4);
+  assert.equal(calls, 2);
 });

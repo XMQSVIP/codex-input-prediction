@@ -10,10 +10,14 @@ function restore(text) {
   const { scope, at, kind, config } = record;
   if (kind === 'missing' || kind === 'temporary') return { scope, at, kind, config: null };
   if (kind !== 'configured' || !config) return null;
+  // Older launchers discarded the server's catch-up rate. Refresh these
+  // positive entries once, retaining cached failures and explicit opt-outs.
+  if (config.enabled && config.catchUpRate == null) return null;
   const clean = normalize({
     is_enabled: config.enabled,
     prompt_with_schema: config.prompt,
     live_sample_rate: config.rate,
+    catch_up_sample_rate: config.catchUpRate,
     prediction_model: config.model,
     prediction_reasoning_effort: config.effort,
   });

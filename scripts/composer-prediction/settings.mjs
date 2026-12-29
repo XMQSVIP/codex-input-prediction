@@ -25,7 +25,8 @@ export function normalize(raw, model) {
   if (!Array.isArray(blocked)) return null;
   if (blocked.includes(model)) return { enabled: false };
   const rate = raw.live_sample_rate ?? 1;
-  if (!Number.isFinite(rate) || rate < 0 || rate > 1) return null;
+  const catchUpRate = raw.catch_up_sample_rate ?? 1;
+  if (![rate, catchUpRate].every((r) => Number.isFinite(r) && r >= 0 && r <= 1)) return null;
   const override = raw.prediction_model || undefined;
   if (override && !validModel(override)) return null;
   const effort = raw.prediction_reasoning_effort || undefined;
@@ -49,7 +50,7 @@ export function normalize(raw, model) {
       raw.prompt + '\n\nReturn only JSON matching this schema: ' + JSON.stringify(schema) + '.';
   }
   if (prompt.length > 65536) return null;
-  return { enabled: true, rate, prompt, model: override, effort };
+  return { enabled: true, rate, catchUpRate, prompt, model: override, effort };
 }
 
 export const fallback = normalize({ ...defaults, is_enabled: true });

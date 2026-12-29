@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { normalize, relayConfig } from './config.mjs';
+import { fallback, normalize, relayConfig } from './config.mjs';
 
 const config = {
   is_enabled: true,
@@ -20,6 +20,13 @@ test('configuration fields, schema and eligibility', () => {
   assert.match(result.prompt, /Continue the conversation\.[\s\S]*"suggestion"/);
   assert.equal(result.effort, 'high');
   assert.equal(result.model, undefined);
+  assert.equal(result.catchUpRate, 1);
+  assert.equal(fallback.rate, 1);
+  assert.equal(fallback.catchUpRate, 0.5);
+  assert.equal(normalize({ ...config, catch_up_sample_rate: 0 }, 'demo').catchUpRate, 0);
+  assert.equal(normalize({ ...config, catch_up_sample_rate: 0.7 }, 'demo').catchUpRate, 0.7);
+  for (const rate of [-1, 2, '0.5', NaN])
+    assert.equal(normalize({ ...config, catch_up_sample_rate: rate }, 'demo'), null);
   assert.equal(normalize({ ...config, prompt_with_schema: 'ready' }, 'demo').prompt, 'ready');
   assert.equal(normalize({ ...config, live_sample_rate: 2 }, 'demo'), null);
   assert.equal(normalize({ ...config, unsupported_models: ['demo'] }, 'demo').enabled, false);

@@ -50,6 +50,7 @@ thread-id: 123e4567-e89b-42d3-a456-426614174000
   "prediction_model": null,
   "prediction_reasoning_effort": "high",
   "live_sample_rate": 1,
+  "catch_up_sample_rate": 0.5,
   "unsupported_models": []
 }
 ```
@@ -61,9 +62,12 @@ thread-id: 123e4567-e89b-42d3-a456-426614174000
 | `prompt_with_schema` | 非空时优先使用，不再自动追加格式要求。提示词应要求模型只输出 `{"suggestion":"下一条消息"}` 或 `{"suggestion":null}` |
 | `prediction_model` | 可选。留空或为 `null` 时沿用会话模型。指定其他模型时，先校验该 Key 和当前分组是否允许使用它 |
 | `prediction_reasoning_effort` | 可选。留空时沿用会话设置，建议使用模型支持的值，如 `low`、`medium`、`high` |
-| `live_sample_rate` | 可选，0 到 1 的数字，默认 1。0.5 表示每个合格回合有一半概率采样 |
+| `live_sample_rate` | 实时预测采样率，0 到 1 的数字，缺省为 1 |
 | `unsupported_models` | 可选，排除的模型 ID 字符串数组。映射后的模型不支持预测时，服务端应直接返回禁用 |
-| `prompt_version`、`catch_up_sample_rate` | 可选元数据。当前仅实时预测，不补发历史回合 |
+| `catch_up_sample_rate` | 返回窗口、切回会话或打开已有对话时的补充预测采样率，0 到 1 的数字，缺省为 1。设为 0 可单独关闭补充预测 |
+| `prompt_version` | 可选的提示词版本号 |
+
+两种预测共用配置接口，不需要额外的补充预测路由。发起 `thread/sample` 时，客户端会将 `prediction_trigger` 设为 `live` 或 `catch_up`。例如上面的配置会尝试每次实时预测，在返回时对尚未采样的最新合格回复以 50% 概率触发补充预测。普通模式使用内置的 100% / 50% 配置。
 
 响应体上限为 96 KiB，最终提示词上限为 65536 个 UTF-16 代码单元。建议在 5 秒内返回。配置查询失败会使用普通模式。**若希望客户端跳过本轮预测，请返回 HTTP 200 和 `{"is_enabled":false}`。** 模型推理接口仍应在每次请求时独立校验权限，不能依赖客户端缓存控制权限。
 
@@ -108,6 +112,7 @@ export async function handlePredictionConfig(req, res, { authenticateBearer, can
       prediction_model: null,
       prediction_reasoning_effort: 'high',
       live_sample_rate: 1,
+      catch_up_sample_rate: 0.5,
     });
   } catch {
     return reply(503, { error: 'prediction_config_unavailable' });

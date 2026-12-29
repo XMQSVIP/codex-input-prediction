@@ -46,8 +46,8 @@ int main(void) {
     run(ctx,"ack('Runtime.addBinding');");
     run(ctx,"assert(sent[0].params.expression.includes('at most 240 characters'),'missing fallback');ack('Runtime.evaluate',{result:{value:'ready'}});");
     run(ctx,"lookup('demo');assert(requests[0][1]==='https://relay.example/team/api/predictions/config?model=demo' && requests[0][2]==='test-only','configuration request');"
-            "dispatch(requests.shift()[0],JSON.stringify({is_enabled:true,prompt:'预测',prediction_reasoning_effort:'high'}),200);");
-    run(ctx,"const e=sent[0].params.expression;assert(e.includes('预测') && e.includes('high') && !e.includes('test-only'),'dynamic delivery');ack('Runtime.evaluate');"
+            "dispatch(requests.shift()[0],JSON.stringify({is_enabled:true,prompt:'预测',prediction_reasoning_effort:'high',catch_up_sample_rate:0.5}),200);");
+    run(ctx,"const e=sent[0].params.expression;assert(e.includes('预测') && e.includes('high') && e.includes('catchUpRate') && e.includes('0.5') && !e.includes('test-only'),'dynamic delivery');ack('Runtime.evaluate');"
             "assert(!disk.includes('test-only'),'key on disk');lookup('demo');assert(requests.length===0,'cache miss');");
     run(ctx,"ack('Runtime.evaluate');lookup('offline');dispatch(requests.shift()[0],'',0);");
     run(ctx,"assert(sent[0].params.expression.includes('null'),'fallback');ack('Runtime.evaluate');lookup('blocked');dispatch(requests.shift()[0],JSON.stringify({is_enabled:false}),200);");
