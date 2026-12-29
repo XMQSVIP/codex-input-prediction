@@ -36,7 +36,7 @@ test('uses the local provider only, does not follow redirects or expose credenti
     requests = 0;
   const http = createServer((req, res) => {
     requests++;
-    assert.equal(req.url, '/v1/predictions/config?model=demo');
+    assert.equal(req.url, '/gateway/v2/predictions/config?model=demo');
     assert.equal(req.headers.authorization, 'Bearer ' + key);
     assert.equal(req.headers['thread-id'], threadId);
     if (mode === 'redirect') {
@@ -49,8 +49,8 @@ test('uses the local provider only, does not follow redirects or expose credenti
   });
   await new Promise((resolve) => http.listen(0, '127.0.0.1', resolve));
   t.after(() => http.close());
-  const url = 'http://127.0.0.1:' + http.address().port + '/v1';
-  const env = { CODEX_HOME: dir, CODEX_PREDICTION_RELAY_URL: url };
+  const url = 'http://127.0.0.1:' + http.address().port + '/gateway/v2';
+  const env = { CODEX_HOME: dir };
   const q = { provider: 'custom', model: 'demo', threadId };
   await writeFile(
     join(dir, 'config.toml'),
@@ -62,7 +62,7 @@ test('uses the local provider only, does not follow redirects or expose credenti
       'experimental_bearer_token = "' + key + '"',
     ].join('\n'),
   );
-  assert.equal(await relayConfig(q, { CODEX_HOME: dir }), null);
+  assert.equal(await relayConfig(q, { ...env, CODEX_PREDICTION_RELAY_URL: url + '/other' }), null);
   assert.equal(await relayConfig({ ...q, provider: 'other' }, env), null);
   assert.equal(requests, 0);
   const data = await relayConfig(q, env);
@@ -74,4 +74,37 @@ test('uses the local provider only, does not follow redirects or expose credenti
   mode = 'invalid';
   assert.equal(await relayConfig(q, env), null);
   assert.equal(requests, 3);
+});
+
+test('follows the configured HTTPS base and never accepts a URL or key from the page', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'prediction-'));
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  const env = { CODEX_HOME: dir, RELAY_KEY: randomUUID() };
+  const q = { provider: 'demo', threadId: randomUUID(), url: 'https://wrong.test', key: 'wrong' };
+  const setBase = base => writeFile(join(dir, 'config.toml'), [
+    'model_provider = "demo"',
+    'model = "configured-model"',
+    '[model_providers.demo]',
+    'env_key = "RELAY_KEY"',
+    'base_url = "' + base + '"',
+  ].join('\n'));
+  let mode = 'ok';
+  const request = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.href, 'https://relay.test:9443/team/api/predictions/config?model=configured-model');
+    assert.equal(options.headers.authorization, 'Bearer ' + env.RELAY_KEY);
+    assert.equal(options.redirect, 'error');
+    if (mode === 'unavailable') return new Response(null, { status: 503 });
+    if (mode === 'offline') throw new Error('offline');
+    if (mode === 'reflect') return Response.json({ ...config, prompt: 'echo ' + env.RELAY_KEY });
+    return Response.json(config);
+  });
+  for (const url of ['http://relay.test/v1', 'https://a:b@relay.test', 'https://relay.test/v1?x=1']) {
+    await setBase(url);
+    assert.equal(await relayConfig(q, env), null);
+  }
+  assert.equal(request.mock.callCount(), 0);
+  await setBase('https://relay.test:9443/team/api/');
+  assert.equal((await relayConfig(q, env))?.effort, 'high');
+  for (mode of ['unavailable', 'offline', 'reflect']) assert.equal(await relayConfig(q, env), null);
+  assert.equal(request.mock.callCount(), 4);
 });

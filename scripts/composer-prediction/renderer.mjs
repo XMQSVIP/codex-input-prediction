@@ -1,5 +1,5 @@
 /** Sent as a self-contained function to the local Codex renderer. */
-export async function attach(install) {
+export async function attach(install, fallback) {
   if (location.origin !== 'app://-' || window !== top || !window.electronBridge) return 'skip';
   if (window.__relayComposerPrediction) return 'ready';
   // Look up already loaded services by their interface, never by a hashed chunk name.
@@ -19,15 +19,13 @@ export async function attach(install) {
       (x) => x?.subscribe && x?.handlers,
     );
     if (!bus?.handlers['mcp-notification'] || !bus.handlers['mcp-response']) return 'waiting';
-    if (!window.__relayComposerPrediction) window.__relayComposerPrediction = install(bus, server);
+    if (!window.__relayComposerPrediction) window.__relayComposerPrediction = install(bus, server, fallback);
     return 'ready';
   }
   return 'waiting';
 }
 
-export function installPrediction(bus, server, timeoutMs = 30000) {
-  const prompt =
-    'Predict one short, natural message that the user is likely to type next, in their language and voice. Use only the conversation as context. Do not answer, call tools, or invent consent to actions. If uncertain, use null. Return only JSON {"suggestion":"..."} or {"suggestion":null}.';
+export function installPrediction(bus, server, fallback, timeoutMs = 30000) {
   const style = document.createElement('style');
   style.textContent = [
     '[data-relay-suggestion] > p::before {visibility:hidden!important}',
@@ -124,11 +122,11 @@ export function installPrediction(bus, server, timeoutMs = 30000) {
       (config && Math.random() >= config.rate)
     )
       return clear();
-    job.maxLength = config ? 240 : 160;
+    config ??= fallback;
     request(job, 'thread/sample', {
       threadId: job.threadId,
       expectedTurnId: job.turnId,
-      prompt: config?.prompt ?? prompt,
+      prompt: config.prompt,
       ...(config?.model ? { model: config.model } : {}),
       ...(config?.effort ? { effort: config.effort } : {}),
       disableMcp: true,
@@ -162,8 +160,8 @@ export function installPrediction(bus, server, timeoutMs = 30000) {
         return clear();
       job.pending = 'config';
       const id = (job.id = crypto.randomUUID());
-      if (!thread.model || !window.__requestRelayPredictionConfig) return configure(id, null);
-      job.timer = setTimeout(() => configure(id, null), 13500);
+      if (!window.__requestRelayPredictionConfig) return configure(id, null);
+      job.timer = setTimeout(() => configure(id, null), 6000);
       try {
         window.__requestRelayPredictionConfig(
           JSON.stringify({
@@ -188,7 +186,7 @@ export function installPrediction(bus, server, timeoutMs = 30000) {
     if (
       typeof suggestion !== 'string' ||
       !suggestion.trim() ||
-      [...suggestion].length > job.maxLength ||
+      [...suggestion].length > 240 ||
       /[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]/.test(suggestion) ||
       suggestion.trim().startsWith('/')
     )
@@ -262,7 +260,7 @@ export function installPrediction(bus, server, timeoutMs = 30000) {
     if (document.hidden) clear();
   });
   listen('keydown', (e) => {
-    if (e.metaKey && e.altKey && !e.shiftKey && !e.ctrlKey && e.code === 'KeyP' && !e.repeat) {
+    if ((e.metaKey !== e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyP' && !e.repeat) {
       e.preventDefault();
       e.stopImmediatePropagation();
       enabled = !enabled;

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
+import { fallback } from './config.mjs';
 import { installPrediction } from './renderer.mjs';
 
 test('local composer predictions', async (t) => {
@@ -50,7 +51,7 @@ test('local composer predictions', async (t) => {
   });
   async function init(timeout = 30000) {
     await page.evaluate(
-      'window.instance=(' + installPrediction.toString() + ')(bus,server,' + timeout + ')',
+      'window.instance=(' + installPrediction.toString() + ')(bus,server,' + JSON.stringify(fallback) + ',' + timeout + ')',
     );
   }
   async function reset() {
@@ -212,7 +213,9 @@ test('local composer predictions', async (t) => {
         } else if (kind === 'fallback') {
           assert.deepEqual(result.methods, ['thread/read', 'thread/sample']);
           assert.equal(result.params.model, undefined);
-          assert.notEqual(result.params.prompt, 'dynamic test');
+          assert.equal(result.params.prompt, fallback.prompt);
+          assert.match(result.params.prompt, /at most 240 characters/);
+          assert.equal(result.params.effort, 'high');
         } else assert.deepEqual(result.methods, ['thread/read']);
         await reset();
       }

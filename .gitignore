@@ -7,3 +7,6 @@ playwright-report/
 .codex/
 auth.json
 config.toml
+
+build/
+dist/

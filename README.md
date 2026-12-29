@@ -1,53 +1,59 @@
-# Codex Input Prediction · macOS
+# Codex 输入预测
 
-让使用第三方中转站或自定义 Responses 供应商的 Codex 桌面版，在输入框里用灰字建议下一条消息。按 **Tab** 填入可编辑的草稿，确认后自行发送。无需 Codex++ 或额外登录 ChatGPT。
+在 Codex 桌面版的空输入框中显示下一条消息建议。按 **Tab** 填入可编辑的草稿，按 **Esc** 忽略。建议不会自动发送。
 
-> 每次预测都会向当前供应商额外发送一次模型请求，使用当前会话上下文并消耗额度。长会话的输入成本取决于模型和上游缓存。
+这是第三方实验工具，需要已能正常对话的自定义 Responses 供应商。每次生成预测都会通过当前供应商额外发起一次带会话上下文的模型请求，可能产生费用。普通模式也消耗模型额度。
 
-## 快速开始
+## 下载与使用
 
-1. 确认 Codex 桌面版能通过自定义供应商正常对话。保存工作，等正在运行的任务结束，再按 **⌘Q** 完全退出桌面。中转站保持运行。
-2. [下载 ZIP](https://github.com/XMQSVIP/codex-input-prediction/archive/refs/heads/main.zip) 并完整解压，或克隆仓库。保持启动器和 `scripts` 目录的相对位置。
-3. 双击 [启动输入预测.command](./启动输入预测.command)，也可以在仓库根目录运行 `sh ./启动输入预测.command`。启动器优先使用桌面自带的 Node.js，找不到时使用系统 PATH 中的 Node.js，建议版本 24。使用本地提示词无需安装开发依赖。
-4. 等终端显示「输入预测已连接」，保留终端窗口。在前台本机会话发一条新消息，回复结束后保持输入框为空，等待灰字出现。模型可能不提供建议，历史消息不会补发预测。
+**[下载最新版 Codex 输入预测](https://github.com/XMQSVIP/codex-input-prediction/releases/latest)**
 
-| 快捷键 | 操作 |
-| --- | --- |
-| Tab | 把灰字填入草稿，不会自动发送 |
-| Esc | 忽略本次建议 |
-| ⌘⌥P | 开启或关闭当前窗口的预测，重新加载后默认开启 |
+在发行页的 Assets 区域选择 Windows x64 单文件版或 macOS 安装包。macOS 的 DMG 和 ZIP 二选一即可。Source code 是源码，普通用户无需下载。
 
-退出时先按 **⌘Q** 关闭桌面，让终端自行结束。以后直接从应用程序打开桌面即可恢复原有行为。无需修改配置文件、安装包或中转站。
+先保存工作，等进行中的任务结束，完全退出 Codex。以后从输入预测启动器打开桌面即可。要恢复原有行为，退出后直接打开官方桌面。
 
-## 跟随中转站预测配置
+- **macOS** 打开 `Codex输入预测-macOS.dmg`，把「Codex 输入预测」拖入「应用程序」后双击。也可以解压 ZIP。菜单栏「预测」显示连接状态和最近一次配置结果。按 **⌘⌥P** 切换当前窗口的预测。
+- **Windows x64 单文件版** 双击 `Codex输入预测.exe`。程序内置 QuickJS-NG 和预测脚本，无需解压、安装 Node.js 或保留其他运行时文件。启动后点按任务栏通知区域的蓝色星光图标，可查看连接状态和最近一次预测模式。若图标被折叠，点击任务栏右侧的 **∧** 展开。按 **Ctrl+Alt+P** 切换预测。
 
-本机中转站使用 `http://127.0.0.1:4317/v1` 时自动尝试读取配置，同端口的 localhost 和 IPv6 回环地址也适用。需要 Python 3.11 或更新版本的 `tomllib`。启动器按顺序在 `/opt/homebrew/bin`、`/usr/local/bin` 和 `/usr/bin` 查找 python3。未找到兼容环境、旧版中转或配置请求失败时，继续使用本地提示词。
+在 Windows 上，启动器按应用包标识匹配当前用户的开始菜单和应用清单。多个入口共用同一程序时，优先选择开始菜单登记的入口。清单路径支持正斜杠和反斜杠。启动器使用 [Invoke-CommandInDesktopPackage](https://learn.microsoft.com/en-us/powershell/module/appx/invoke-commandindesktoppackage) 在应用包环境中启动同一个启动器，再打开桌面并传递私有管道。需要系统自带的 Windows PowerShell 和 Appx 模块可用。未安装商店版时，可手动选择独立安装的桌面主程序。不要直接选择受保护的 WindowsApps 文件或修改其权限。此版本已交叉编译，尚未在 Windows 实机验收。如有异常请记录完整提示与错误码。
 
-其他端口或远程中转需明确指定与当前提供方 `base_url` 相同的地址。仅允许 HTTPS 或回环 HTTP。可在仓库目录按以下方式启动。
+macOS 版复用桌面自带的 Node。安装包内已包含 TOML 解析器，不需要 Python、开发工具或终端窗口。桌面退出时启动器自动结束。仅运行你信任的文件。开发版 macOS 使用本机临时签名，未公证，Windows 未签名，系统可能阻止打开。
 
-```sh
-CODEX_PREDICTION_RELAY_URL=https://relay.example.com/v1 sh ./启动输入预测.command
-```
+在前台本机会话发一条新消息。回复完成后保持输入框为空，等待灰字出现。模型可能不给出建议。切换会话、手动输入、按 Esc、关闭预测或超时都会丢弃迟到的建议。已发出的请求仍可能计费。重新加载窗口后默认开启。
 
-启动器只使用用户级 `$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）中选定的自定义 Responses 提供方。支持 `experimental_bearer_token` 或启动器环境中 `env_key` 指定的密钥。它携带中转密钥、当前模型和线程 ID 请求同一地址下的 `GET /predictions/config?model=...`，不跟随重定向，不向页面脚本传递密钥。请只为信任的中转站开启此功能。
+## 增强优先，普通模式自动回退
 
-- 如果配置允许预测，客户端按 `live_sample_rate` 采样，优先使用带输出格式的提示词，否则追加 JSON 格式要求。按配置传递模型和推理强度，空字段继承会话设置。推理强度覆盖取决于原生客户端和模型支持。
-- 如果明确关闭或模型被排除，本轮不发起预测。当前仅处理实时回答，不补发历史预测。
+每次符合条件的回复结束后，启动器尝试读取用户级 `$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）。使用与会话匹配的自定义 `model_provider`，未设置时只匹配名为 `custom` 的供应商。使用 `experimental_bearer_token` 或启动器环境中 `env_key` 对应的密钥。不会读取其他账户、系统钥匙串或项目里的配置。通过图形界面启动时，终端里临时设置的环境变量可能不可见。
 
-## 适用范围与隐私
+- **增强模式** 在供应商的 `base_url` 后追加 `/predictions/config?model=当前模型`，使用 HTTPS 或本机回环 HTTP。无需指定域名、端口或路径前缀。请求携带该供应商的 Bearer Key、模型及线程 ID，不含对话正文，不跟随重定向。请只配置可信供应商。旧环境变量 `CODEX_PREDICTION_RELAY_URL` 如有设置，会额外限制地址必须相同。
+- **普通模式** 无可读密钥、配置接口不存在、网络失败、查询超时（5 秒）或响应无效时，使用内置的[官方 5.3 版配置快照](scripts/composer-prediction/defaults.json)。推理强度为 `high`，沿用会话模型，实时采样率为 100%，建议上限 240 字符。两种模式对无输出格式的提示词追加相同的 JSON 格式约束。快照随启动器版本更新，实际推理参数支持取决于桌面与模型。
+- 服务端明确关闭预测、模型被排除或未命中采样时跳过本轮。不会为同一轮重复采样或在模型调用失败后自动重试。仅支持实时预测，不补发历史消息。
 
-- 这是第三方实验工具，已在 macOS 桌面版 26.1218.51550 验证。依赖桌面内部接口和输入框结构，更新后可能失效。若未连接，先确认没有其他桌面实例。
-- 仅在本地、可见、获焦的会话收到成功结束事件并显示本轮回答时触发。跳过内置 `openai` 提供方、子线程、临时会话和非空输入框。同一窗口里其他自定义供应商的本机会话也适用。
-- 开始输入、切换对话、按 Esc、禁用预测或请求超时都会使旧结果失效。已发出的采样会尽力取消，上游仍可能计费。预测格式错误或等待超过 30 秒时不会自动重试。
-- [启动器](scripts/composer-prediction/launch.mjs) 通过本次启动的 Electron 进程私有调试管道加载[页面脚本](scripts/composer-prediction/renderer.mjs)，不监听网络端口。脚本可以访问桌面会话界面和本地 app-server，请仅运行可信来源的文件。它通过 `thread/read` 检查会话元数据，通过 `thread/sample` 获取建议，页面脚本不读取密钥，不另存聊天记录。
+启动器通过本次启动的 Chromium 私有管道加载脚本，不监听网络端口，不改写官方安装包。脚本可访问桌面会话界面和本地 app-server，使用 `thread/read` 检查元数据，使用 `thread/sample` 生成建议。只处理本地、可见、获焦的普通会话，跳过内置 `openai`、子线程、临时会话与非空输入框。桌面内部接口更新可能导致无法连接。
 
-## 开发与测试
+图形版连接后每次启动查询一次 GitHub 最新正式发行版。只提示更新，不自动下载安装。不向 GitHub 传递中转地址、密钥或会话信息。设置 `CODEX_PREDICTION_UPDATES=0` 可关闭检查。
 
-安装 Node.js 24、pnpm 11、Python 3.11+ 和 Google Chrome 后，在仓库根目录运行以下命令。
+## 开发与打包
+
+使用 Node.js 24、pnpm 11 和 Google Chrome。源码版在 macOS 上安装依赖后双击 `启动输入预测.command`，保留终端窗口。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm test
+pnpm package mac
+pnpm package windows
 ```
 
-测试在浏览器中模拟桌面事件和 app-server 响应，无需密钥。实机验收时检查 Tab 只填入草稿、手动输入不被覆盖、切换会话不残留旧建议。
+macOS 打包需要 Xcode 命令行工具，生成通用架构的 DMG 和 ZIP。可通过 `MAC_SIGN_IDENTITY` 指定签名身份。Windows 打包使用 Zig 0.14.1，可通过 `ZIG` 指定其可执行文件。首次打包会通过 curl 下载并校验 QuickJS-NG 0.19.0 源码，使用系统自带的 bsdtar 解包（Linux 需安装 bsdtar）。运行 `pnpm package` 同时生成两端产物到 `dist/`。Windows 使用 Chromium 的[继承管道句柄](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/test/chromedriver/net/pipe_builder.cc)连接本次启动的桌面。
+
+测试在浏览器中模拟桌面事件和 app-server 响应，并用临时供应商检查配置选择、认证与回退。实机验收时分别连接支持和不支持配置接口的供应商，检查 Tab 只填入草稿、手动输入不被覆盖、切换会话不残留旧建议。
+
+打包 Windows 版后，可在 macOS 或 Linux 上测试应用入口选择，并使用同一引擎和内嵌脚本测试桌面握手、增强模式、回退与禁用分支。
+
+```sh
+cc -Wall -Werror packaging/windows-entry.test.c -o build/entry-test
+build/entry-test
+q=build/quickjs-0.19.0
+cc -D_GNU_SOURCE -Ibuild -I"$q" packaging/windows-runtime.test.c "$q"/quickjs.c "$q"/dtoa.c "$q"/libregexp.c "$q"/libunicode.c -lm -o build/runtime-test
+build/runtime-test
+```

@@ -1,0 +1,56 @@
+// Exercise the shipped JavaScript on the same engine without a Windows desktop.
+// Run after building windows, using the QuickJS sources in build/.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "quickjs.h"
+#include "controller.h"
+
+static void check(JSContext *ctx, JSValue value) {
+    if (JS_IsException(value)) {
+        JSValue exception = JS_GetException(ctx);
+        fprintf(stderr, "%s\n", JS_ToCString(ctx, exception));
+        exit(1);
+    }
+    JS_FreeValue(ctx, value);
+}
+
+static void run(JSContext *ctx, const char *src) {
+    check(ctx,JS_Eval(ctx,src,strlen(src),"test.js",JS_EVAL_TYPE_GLOBAL));
+    JSContext *job;
+    int n;
+    do { n = JS_ExecutePendingJob(JS_GetRuntime(ctx), &job); } while(n > 0);
+    if (n < 0) check(job,JS_EXCEPTION);
+}
+
+int main(void) {
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    run(ctx,
+        "const sent=[], modes=[], requests=[];"
+        "const hostWrite=s=>sent.push(JSON.parse(s.slice(0,-1)));"
+        "const hostStatus=s=>modes.push(s);"
+        "const hostEnv=s=>s==='CODEX_PREDICTION_UPDATES'?'0':undefined;"
+        "const hostGet=(...args)=>{requests.push(args);return true};"
+        "const hostConfig=()=> 'model_provider=\"demo\"\\n[model_providers.demo]\\nbase_url=\"https://relay.example/team/api\"\\nexperimental_bearer_token=\"test-only\"';"
+        "const assert=(v,msg)=>{if(!v)throw Error(msg)};"
+        "function send(data){dispatch(0,JSON.stringify({sessionId:'s',...data})+'\\0')}"
+        "function ack(method,result={}){const m=sent.shift();assert(m?.method===method,'expected '+method);send({id:m.id,result});}"
+        "function lookup(model){send({method:'Runtime.bindingCalled',params:{executionContextId:42,name:'__requestRelayPredictionConfig',payload:JSON.stringify({provider:'demo',id:'a'.repeat(36),threadId:'b'.repeat(36),model})}});}");
+    run(ctx,controller);
+    run(ctx,"ack('Target.setDiscoverTargets');send({method:'Target.targetCreated',params:{targetInfo:{type:'page',targetId:'p',url:'app://-/index.html'}}});");
+    run(ctx,"ack('Target.attachToTarget',{sessionId:'s'});");
+    run(ctx,"ack('Page.enable');");
+    run(ctx,"send({method:'Runtime.executionContextCreated',params:{context:{id:42,origin:'app://-',auxData:{isDefault:true,frameId:'p'}}}});ack('Runtime.enable');");
+    run(ctx,"ack('Runtime.addBinding');");
+    run(ctx,"assert(sent[0].params.expression.includes('at most 240 characters'),'missing fallback');ack('Runtime.evaluate',{result:{value:'ready'}});");
+    run(ctx,"lookup('demo');assert(requests[0][1]==='https://relay.example/team/api/predictions/config?model=demo' && requests[0][2]==='test-only','configuration request');"
+            "dispatch(requests.shift()[0],JSON.stringify({is_enabled:true,prompt:'预测',prediction_reasoning_effort:'high'}));");
+    run(ctx,"const e=sent[0].params.expression;assert(e.includes('预测') && e.includes('high') && !e.includes('test-only'),'dynamic delivery');ack('Runtime.evaluate');"
+            "lookup('offline');dispatch(requests.shift()[0],'');");
+    run(ctx,"assert(sent[0].params.expression.includes('null'),'fallback');ack('Runtime.evaluate');lookup('blocked');dispatch(requests.shift()[0],JSON.stringify({is_enabled:false}));");
+    run(ctx,"assert(modes.join(',')==='ready,enhanced,fallback,disabled','unexpected status '+modes);ack('Runtime.evaluate');");
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    puts("QuickJS desktop handshake, custom provider, enhanced, fallback and disabled paths passed");
+}
