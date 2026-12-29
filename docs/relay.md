@@ -5,7 +5,7 @@
 | 谁发起 | 请求 | 用途 |
 | --- | --- | --- |
 | 输入预测启动器 | `GET {base_url}/predictions/config?model=当前模型` | 查询配置，不提交对话正文，不调用推理模型 |
-| 本机 Codex | 通常为 `POST {base_url}/responses`，也可走已有的 Responses WebSocket | 使用当前会话上下文生成建议，会消耗模型额度 |
+| 本机 Codex | 通常为 `POST {base_url}/responses`，也可走已有的 Responses WebSocket | 使用当前会话上下文生成建议，是否计费取决于上游结算 |
 
 `thread/sample` 是启动器调用本机 Codex 的方法。中转站无需增加 `/thread/sample`、`/predictions/generate` 或聊天历史接口。
 
@@ -66,6 +66,8 @@ thread-id: 123e4567-e89b-42d3-a456-426614174000
 | `unsupported_models` | 可选，排除的模型 ID 字符串数组。映射后的模型不支持预测时，服务端应直接返回禁用 |
 | `catch_up_sample_rate` | 返回窗口、切回会话或打开已有对话时的补充预测采样率，0 到 1 的数字，缺省为 1。设为 0 可单独关闭补充预测 |
 | `prompt_version` | 可选的提示词版本号 |
+
+启动器按[本机 app-server 版本](../README.md#取消预测与版本兼容)决定是否传递模型覆盖和取消中断参数。取消请求使用本机 `thread/sample/cancel`，中转站无需增加同名 HTTP 接口。支持 WebSocket 中断的中转站应按响应 ID 区分预测与主对话，收到上游确认后才报告中断成功。已提交的生成请求断线后不要自动重发。
 
 两种预测共用配置接口，不需要额外的补充预测路由。发起 `thread/sample` 时，客户端会将 `prediction_trigger` 设为 `live` 或 `catch_up`。例如上面的配置会尝试每次实时预测，在返回时对尚未采样的最新合格回复以 50% 概率触发补充预测。普通模式使用内置的 100% / 50% 配置。
 

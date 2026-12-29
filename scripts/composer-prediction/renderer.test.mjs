@@ -29,6 +29,13 @@ test('local composer predictions', async (t) => {
       },
     };
     window.server = {
+      replayState(includeInput) {
+        if (includeInput !== false) throw Error('unexpected replay');
+        handlers['codex-app-server-initialized']({
+          hostId: 'local',
+          appServerVersion: '0.180.0-alpha.5.1',
+        });
+      },
       request({ request }) {
         calls.push(request);
       },
@@ -109,8 +116,64 @@ test('local composer predictions', async (t) => {
     assert.equal(params.query.provider, 'openai');
     assert.equal(params.params.prompt, fallback.prompt);
     assert.equal(params.params.effort, 'high');
+    assert.equal(params.params.interruptOnCancel, true);
     assert.deepEqual(await methods(), ['thread/read', 'thread/sample']);
     assert.equal(await hint(), '继续');
+    await reset();
+  });
+  await t.test('local app-server versions gate sampling, cancellation and model overrides', async () => {
+    for (const [version, sample, interrupt, model] of [
+      ['0.164.0-alpha.9', false, false, false],
+      ['0.164.0-alpha.11', true, false, false],
+      ['0.167.0-alpha.0', true, false, false],
+      ['0.167.0-alpha.1', true, true, false],
+      ['0.167.0', true, true, false],
+      ['0.173.0-alpha.3', true, true, false],
+      ['0.173.0-alpha.4', true, true, true],
+      ['0.173.0-alpha.10.1+local', true, true, true],
+      ['1.0.0', true, true, true],
+      ['unknown', true, false, false],
+      [null, true, false, false],
+    ]) {
+      await init();
+      await begin();
+      const result = await page.evaluate((version) => {
+        const change = handlers['codex-app-server-connection-changed'];
+        change({ hostId: 'local', state: 'connected', appServerVersion: version });
+        change({ hostId: 'remote', state: 'connected', appServerVersion: '9.0.0' });
+        window.__requestRelayPredictionConfig = (body) => {
+          instance.configure(JSON.parse(body).id, {
+            enabled: true, prompt: 'predict', model: 'override', effort: 'high',
+          });
+        };
+        metadata();
+        delete window.__requestRelayPredictionConfig;
+        return calls.at(-1);
+      }, version);
+      assert.equal(result.method, sample ? 'thread/sample' : 'thread/read', String(version));
+      assert.equal(result.params.interruptOnCancel, interrupt ? true : undefined);
+      assert.equal(result.params.model, model ? 'override' : undefined);
+      if (sample) {
+        assert.equal(result.params.effort, 'high');
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await methods(), ['thread/read', 'thread/sample', 'thread/sample/cancel']);
+        assert.equal(await page.evaluate(() => calls.at(-1).params.requestId), result.id);
+      }
+      await reset();
+    }
+  });
+  await t.test('disconnect drops a pending sample without sending its ID to a new server', async () => {
+    await init();
+    await begin();
+    await page.evaluate(() => {
+      metadata();
+      const id = calls.at(-1).id;
+      handlers['codex-app-server-connection-changed']({ hostId: 'local', state: 'disconnected' });
+      handlers['codex-app-server-initialized']({ hostId: 'local', appServerVersion: '0.180.0' });
+      suggest('迟到', '1', id);
+    });
+    assert.deepEqual(await methods(), ['thread/read', 'thread/sample']);
+    assert.equal(await hint(), undefined);
     await reset();
   });
   await t.test('Tab only inserts plain text, no submit or duplicate sampling', async () => {
@@ -300,6 +363,7 @@ test('local composer predictions', async (t) => {
       assert.equal(details.check.params.sortDirection, 'desc');
       assert.equal(details.query.provider, 'my-relay');
       assert.equal(details.sample.params.expectedTurnId, '1');
+      assert.equal(details.sample.params.interruptOnCancel, true);
       assert.equal(details.sample.params.responsesapiClientMetadata.prediction_trigger, 'catch_up');
       assert.equal(await hint(), '下一步');
       await page.keyboard.press('Escape');

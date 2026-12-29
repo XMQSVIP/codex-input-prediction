@@ -117,6 +117,29 @@ export function installPrediction(bus, server, fallback, timeoutMs = 30000) {
       timeoutMs,
     });
   }
+  // Feature floors in the desktop app are app-server versions, not desktop
+  // build numbers. Local dev builds can include a fourth alpha component.
+  let version;
+  function updateVersion({ hostId, state, appServerVersion }) {
+    if (hostId !== 'local') return;
+    if (state != null && state !== 'connected') {
+      version = undefined;
+      // Never send an old request ID to a replacement connection.
+      if (active) active.pending = null;
+      clear();
+      return;
+    }
+    const match = typeof appServerVersion === 'string' &&
+      /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*)(?:\.\d+)*)?(?:\+[\w.-]+)?$/.exec(appServerVersion);
+    version = match || undefined;
+  }
+  function supports(minor, alpha) {
+    if (!version) return false;
+    const [, major, minorVersion, patch, stage, revision] = version;
+    if (+major > 0) return true;
+    if (+minorVersion !== minor) return +minorVersion > minor;
+    return +patch > 0 || stage !== 'alpha' || +revision >= alpha;
+  }
   function clear() {
     const job = active;
     if (!job) return;
@@ -144,14 +167,16 @@ export function installPrediction(bus, server, fallback, timeoutMs = 30000) {
     if (!current(job) || !document.hasFocus()) return clear();
     decided.set(job.threadId, job.turnId);
     config ??= fallback;
-    if (config.enabled === false) return clear();
+    // Without a version snapshot keep basic sampling, omitting optional fields.
+    if (config.enabled === false || (version && !supports(164, 11))) return clear();
     const rate = (job.trigger === 'live' ? config.rate : config.catchUpRate) ?? 1;
     if (rate < 1 && Math.random() >= rate) return clear();
     request(job, 'thread/sample', {
       threadId: job.threadId,
       expectedTurnId: job.turnId,
       prompt: config.prompt,
-      ...(config?.model ? { model: config.model } : {}),
+      ...(config.model && supports(173, 4) ? { model: config.model } : {}),
+      ...(supports(167, 1) ? { interruptOnCancel: true } : {}),
       ...(config?.effort ? { effort: config.effort } : {}),
       disableMcp: true,
       threadSource: 'composer_predictions',
@@ -349,6 +374,18 @@ export function installPrediction(bus, server, fallback, timeoutMs = 30000) {
     bus.subscribe('mcp-notification', notification),
     bus.subscribe('mcp-response', response),
   ];
+  for (const type of ['codex-app-server-initialized', 'codex-app-server-connection-changed']) {
+    off.push(bus.subscribe(type, updateVersion));
+  }
+  // The launcher may attach after initialization. Replay only connection
+  // state once per window, never initialize a new client or probe a model.
+  try {
+    const replay = server.replayState?.(false);
+    replay?.[Symbol.dispose]?.();
+    if (replay instanceof Promise) void replay.catch(() => {});
+  } catch {
+    // Older desktops may lack state replay. Future local events still apply.
+  }
   function editing(event) {
     if (active?.editor.contains(event.target)) {
       decided.set(active.threadId, active.turnId);
