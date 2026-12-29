@@ -93,7 +93,7 @@ if (target !== 'mac') {
   run(zig, 'cc', '-target', 'x86_64-windows-gnu', '-Os', '-DNDEBUG', '-D_GNU_SOURCE',
     '-DWIN32_LEAN_AND_MEAN', '-Wl,--subsystem,windows', '-municode', '-Ibuild', '-I' + qjs,
     'packaging/windows.c', ...['quickjs', 'dtoa', 'libregexp', 'libunicode'].map(f => qjs + '/' + f + '.c'),
-    '-lcomdlg32', '-lshell32', '-luser32', '-lwinhttp', '-o', out);
+    '-lcomdlg32', '-lshell32', '-luser32', '-lwinhttp', '-lbcrypt', '-o', out);
   const { Data, Resource, NtExecutable, NtExecutableResource } = await import('resedit');
   const icon = Data.IconFile.from(readFileSync('packaging/Prediction.ico'));
   const exe = NtExecutable.from(readFileSync(out));

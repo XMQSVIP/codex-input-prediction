@@ -69,8 +69,13 @@ test('uses the local provider only, does not follow redirects or expose credenti
   assert.equal(data?.effort, 'high');
   assert.ok(!JSON.stringify(data).includes(key));
   assert.ok(!JSON.stringify(data).includes('drop me'));
+  assert.equal((await relayConfig({ ...q, threadId: randomUUID() }, env))?.effort, 'high');
+  assert.equal(requests, 1);
+  let clock = Date.now() + 86400000;
+  t.mock.method(Date, 'now', () => clock);
   mode = 'redirect';
   assert.equal(await relayConfig(q, env), null);
+  clock += 900000;
   mode = 'invalid';
   assert.equal(await relayConfig(q, env), null);
   assert.equal(requests, 3);
@@ -81,16 +86,23 @@ test('follows the configured HTTPS base and never accepts a URL or key from the 
   t.after(() => rm(dir, { force: true, recursive: true }));
   const env = { CODEX_HOME: dir, RELAY_KEY: randomUUID() };
   const q = { provider: 'demo', threadId: randomUUID(), url: 'https://wrong.test', key: 'wrong' };
-  const setBase = base => writeFile(join(dir, 'config.toml'), [
-    'model_provider = "demo"',
-    'model = "configured-model"',
-    '[model_providers.demo]',
-    'env_key = "RELAY_KEY"',
-    'base_url = "' + base + '"',
-  ].join('\n'));
+  const setBase = (base) =>
+    writeFile(
+      join(dir, 'config.toml'),
+      [
+        'model_provider = "demo"',
+        'model = "configured-model"',
+        '[model_providers.demo]',
+        'env_key = "RELAY_KEY"',
+        'base_url = "' + base + '"',
+      ].join('\n'),
+    );
   let mode = 'ok';
   const request = t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url.href, 'https://relay.test:9443/team/api/predictions/config?model=configured-model');
+    assert.equal(
+      url.href,
+      'https://relay.test:9443/team/api/predictions/config?model=configured-model',
+    );
     assert.equal(options.headers.authorization, 'Bearer ' + env.RELAY_KEY);
     assert.equal(options.redirect, 'error');
     if (mode === 'unavailable') return new Response(null, { status: 503 });
@@ -98,13 +110,23 @@ test('follows the configured HTTPS base and never accepts a URL or key from the 
     if (mode === 'reflect') return Response.json({ ...config, prompt: 'echo ' + env.RELAY_KEY });
     return Response.json(config);
   });
-  for (const url of ['http://relay.test/v1', 'https://a:b@relay.test', 'https://relay.test/v1?x=1']) {
+  for (const url of [
+    'http://relay.test/v1',
+    'https://a:b@relay.test',
+    'https://relay.test/v1?x=1',
+  ]) {
     await setBase(url);
     assert.equal(await relayConfig(q, env), null);
   }
   assert.equal(request.mock.callCount(), 0);
   await setBase('https://relay.test:9443/team/api/');
   assert.equal((await relayConfig(q, env))?.effort, 'high');
-  for (mode of ['unavailable', 'offline', 'reflect']) assert.equal(await relayConfig(q, env), null);
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  for (mode of ['unavailable', 'offline', 'reflect']) {
+    clock += 86400000;
+    assert.equal(await relayConfig(q, env), null);
+    assert.equal(await relayConfig(q, env), null);
+  }
   assert.equal(request.mock.callCount(), 4);
 });

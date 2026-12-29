@@ -6,7 +6,7 @@ typedef struct {
     DWORD owner;
     int id;
     wchar_t url[4096], key[4096], thread[40];
-    DWORD length;
+    DWORD length, status;
     char body[JSON_LIMIT + 1];
 } Query;
 static LONG activeRequests;
@@ -35,9 +35,9 @@ static BOOL getJSON(Query *q) {
         L"Accept: application/json\r\nAuthorization: Bearer %ls\r\nthread-id: %ls\r\n", q->key, q->thread);
     else wcscpy(headers, L"Accept: application/json\r\n");
     if (!WinHttpSendRequest(req, headers, (DWORD)-1, NULL, 0, 0, 0) || !WinHttpReceiveResponse(req, NULL)) goto done;
-    DWORD status = 0, size = sizeof(status);
+    DWORD size = sizeof(q->status);
     if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                            NULL, &status, &size, NULL) || status != 200) goto done;
+                            NULL, &q->status, &size, NULL) || q->status != 200) goto done;
     size = sizeof(type);
     if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_TYPE, NULL, type, &size, NULL) ||
         _wcsnicmp(type, L"application/json", 16)) goto done;

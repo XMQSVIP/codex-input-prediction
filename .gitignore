@@ -10,3 +10,5 @@ config.toml
 
 build/
 dist/
+input-prediction-cache.json
+input-prediction-cache.json.*

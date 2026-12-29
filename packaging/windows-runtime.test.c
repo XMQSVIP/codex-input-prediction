@@ -27,7 +27,8 @@ int main(void) {
     JSRuntime *rt = JS_NewRuntime();
     JSContext *ctx = JS_NewContext(rt);
     run(ctx,
-        "const sent=[], modes=[], requests=[];"
+        "const sent=[], modes=[], requests=[]; let disk=null, clock=10000000; Date.now=()=>clock;"
+        "const hostDigest=s=>'digest-'+JSON.parse(s)[3], hostLoadCache=()=>disk, hostSaveCache=s=>disk=s;"
         "const hostWrite=s=>sent.push(JSON.parse(s.slice(0,-1)));"
         "const hostStatus=s=>modes.push(s);"
         "const hostEnv=s=>s==='CODEX_PREDICTION_UPDATES'?'0':undefined;"
@@ -45,11 +46,18 @@ int main(void) {
     run(ctx,"ack('Runtime.addBinding');");
     run(ctx,"assert(sent[0].params.expression.includes('at most 240 characters'),'missing fallback');ack('Runtime.evaluate',{result:{value:'ready'}});");
     run(ctx,"lookup('demo');assert(requests[0][1]==='https://relay.example/team/api/predictions/config?model=demo' && requests[0][2]==='test-only','configuration request');"
-            "dispatch(requests.shift()[0],JSON.stringify({is_enabled:true,prompt:'预测',prediction_reasoning_effort:'high'}));");
+            "dispatch(requests.shift()[0],JSON.stringify({is_enabled:true,prompt:'预测',prediction_reasoning_effort:'high'}),200);");
     run(ctx,"const e=sent[0].params.expression;assert(e.includes('预测') && e.includes('high') && !e.includes('test-only'),'dynamic delivery');ack('Runtime.evaluate');"
-            "lookup('offline');dispatch(requests.shift()[0],'');");
-    run(ctx,"assert(sent[0].params.expression.includes('null'),'fallback');ack('Runtime.evaluate');lookup('blocked');dispatch(requests.shift()[0],JSON.stringify({is_enabled:false}));");
-    run(ctx,"assert(modes.join(',')==='ready,enhanced,fallback,disabled','unexpected status '+modes);ack('Runtime.evaluate');");
+            "assert(!disk.includes('test-only'),'key on disk');lookup('demo');assert(requests.length===0,'cache miss');");
+    run(ctx,"ack('Runtime.evaluate');lookup('offline');dispatch(requests.shift()[0],'',0);");
+    run(ctx,"assert(sent[0].params.expression.includes('null'),'fallback');ack('Runtime.evaluate');lookup('blocked');dispatch(requests.shift()[0],JSON.stringify({is_enabled:false}),200);");
+    run(ctx,"assert(modes.join(',')==='ready,enhanced,enhanced,fallback,disabled','unexpected status '+modes);ack('Runtime.evaluate');");
+    run(ctx,"lookup('missing');dispatch(requests.shift()[0],'',404);");
+    run(ctx,"ack('Runtime.evaluate');clock+=86399999;lookup('missing');assert(!requests.length,'early 404 retry');");
+    run(ctx,"ack('Runtime.evaluate');clock++;lookup('missing');assert(requests.length===1,'404 expired');dispatch(requests.shift()[0],'',503);");
+    run(ctx,"ack('Runtime.evaluate');clock+=899999;lookup('missing');assert(!requests.length,'early network retry');");
+    run(ctx,"ack('Runtime.evaluate');clock++;lookup('missing');assert(requests.length===1,'retry expired');dispatch(requests.shift()[0],'',0);");
+    run(ctx,"ack('Runtime.evaluate');");
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     puts("QuickJS desktop handshake, custom provider, enhanced, fallback and disabled paths passed");

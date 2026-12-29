@@ -1,3 +1,4 @@
+#include <bcrypt.h>
 #include "quickjs.h"
 #include "controller.h"
 #include "windows-http.h"
@@ -44,22 +45,48 @@ HOST_FUNC(hostEnv) {
     return JS_NewStringLen(ctx, bytes, n);
 }
 
-HOST_FUNC(hostConfig) {
-    wchar_t path[2048];
-    DWORD size = GetEnvironmentVariableW(L"CODEX_HOME", path, ARRAYSIZE(path));
+HOST_FUNC(hostDigest) {
+    if (argc != 1) return JS_NULL;
+    size_t n;
+    const char *input = JS_ToCStringLen(ctx, &n, argv[0]);
+    if (!input) return JS_EXCEPTION;
+    unsigned char hash[32];
+    NTSTATUS status = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, NULL, 0, (PUCHAR)input, (ULONG)n,
+                                 hash, sizeof(hash));
+    JS_FreeCString(ctx, input);
+    if (status < 0) return JS_NULL;
+    const char *hex = "0123456789abcdef";
+    char result[64];
+    for (int i=0;i<32;i++) {
+        result[2*i] = hex[hash[i] >> 4];
+        result[2*i+1] = hex[hash[i] & 15];
+    }
+    return JS_NewStringLen(ctx, result, sizeof(result));
+}
+
+#define CACHE_NAME L"input-prediction-cache.json"
+static BOOL userPath(wchar_t *path, DWORD capacity, const wchar_t *fileName) {
+    DWORD size = GetEnvironmentVariableW(L"CODEX_HOME", path, capacity);
     if (!size) {
-        size = GetEnvironmentVariableW(L"USERPROFILE", path, ARRAYSIZE(path));
-        if (!size || size > ARRAYSIZE(path)-32) return JS_NULL;
+        size = GetEnvironmentVariableW(L"USERPROFILE", path, capacity);
+        if (!size || size >= capacity-8) return FALSE;
         wcscat(path,L"\\.codex");
     }
-    if (size > ARRAYSIZE(path)-32) return JS_NULL;
-    wcscat(path,L"\\config.toml");
+    if (size >= capacity || wcslen(path)+1+wcslen(fileName) >= capacity) return FALSE;
+    wcscat(path,L"\\");
+    wcscat(path,fileName);
+    return TRUE;
+}
+
+static JSValue readUserFile(JSContext *ctx, const wchar_t *fileName, DWORD limit) {
+    wchar_t path[2048];
+    if (!userPath(path, ARRAYSIZE(path), fileName)) return JS_NULL;
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                               NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) return JS_NULL;
     LARGE_INTEGER length;
     JSValue result = JS_NULL;
-    if (GetFileSizeEx(file,&length) && length.QuadPart > 0 && length.QuadPart <= 2*1024*1024) {
+    if (GetFileSizeEx(file,&length) && length.QuadPart > 0 && length.QuadPart <= limit) {
         DWORD n, count = (DWORD)length.QuadPart;
         char *data = malloc(count);
         if (data && ReadFile(file,data,count,&n,NULL) && n == count) result = JS_NewStringLen(ctx,data,n);
@@ -68,6 +95,34 @@ HOST_FUNC(hostConfig) {
     }
     CloseHandle(file);
     return result;
+}
+
+HOST_FUNC(hostConfig) {
+    return readUserFile(ctx, L"config.toml", 2*1024*1024);
+}
+
+HOST_FUNC(hostLoadCache) {
+    return readUserFile(ctx, CACHE_NAME, 512*1024);
+}
+
+HOST_FUNC(hostSaveCache) {
+    wchar_t path[2048], temp[2100];
+    if (argc != 1 || !userPath(path, ARRAYSIZE(path), CACHE_NAME)) return JS_FALSE;
+    size_t size;
+    const char *data = JS_ToCStringLen(ctx, &size, argv[0]);
+    if (!data) return JS_EXCEPTION;
+    swprintf(temp, ARRAYSIZE(temp), L"%ls.%lu.%llu.tmp", path, GetCurrentProcessId(), GetTickCount64());
+    HANDLE file = CreateFileW(temp, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    BOOL ok = FALSE;
+    if (file != INVALID_HANDLE_VALUE) {
+        DWORD written;
+        ok = size <= 512*1024 && WriteFile(file,data,(DWORD)size,&written,NULL) && written == size;
+        if (!CloseHandle(file)) ok = FALSE;
+        if (ok) ok = MoveFileExW(temp,path,MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (!ok) DeleteFileW(temp);
+    }
+    JS_FreeCString(ctx,data);
+    return JS_NewBool(ctx,ok);
 }
 
 HOST_FUNC(hostWrite) {
@@ -96,9 +151,9 @@ HOST_FUNC(hostStatus) {
     return JS_UNDEFINED;
 }
 
-static BOOL dispatch(JSContext *ctx, JSValue fn, int id, const char *data, size_t length) {
-    JSValue args[] = { JS_NewInt32(ctx,id), data ? JS_NewStringLen(ctx,data,length) : JS_NULL };
-    JSValue result = JS_Call(ctx,fn,JS_UNDEFINED,2,args);
+static BOOL dispatch(JSContext *ctx, JSValue fn, int id, const char *data, size_t length, DWORD status) {
+    JSValue args[] = { JS_NewInt32(ctx,id), data ? JS_NewStringLen(ctx,data,length) : JS_NULL, JS_NewUint32(ctx,status) };
+    JSValue result = JS_Call(ctx,fn,JS_UNDEFINED,3,args);
     JS_FreeValue(ctx,args[1]);
     if (JS_IsException(result)) return FALSE;
     JS_FreeValue(ctx,result);
@@ -117,14 +172,14 @@ static DWORD runController(JSContext *ctx, JSValue fn) {
         MSG msg;
         while (PeekMessageW(&msg,NULL,HTTP_RESULT,HTTP_RESULT,PM_REMOVE)) {
             Query *q = (Query *)msg.lParam;
-            BOOL ok = dispatch(ctx,fn,q->id,q->body,q->length);
+            BOOL ok = dispatch(ctx,fn,q->id,q->body,q->length,q->status);
             free(q);
             if (!ok) { result = 2; goto done; }
         }
         DWORD avail;
         if (!PeekNamedPipe(fromDesktop,NULL,0,NULL,&avail,NULL)) break;
         if (!avail) {
-            if (!dispatch(ctx,fn,0,NULL,0)) { result = 3; break; }
+            if (!dispatch(ctx,fn,0,NULL,0,0)) { result = 3; break; }
             MsgWaitForMultipleObjects(0,NULL,FALSE,40,QS_POSTMESSAGE);
             continue;
         }
@@ -141,7 +196,7 @@ static DWORD runController(JSContext *ctx, JSValue fn) {
         size_t start = 0;
         for (size_t i=used; i<used+n; i++) {
             if (buf[i]) continue;
-            if (!dispatch(ctx,fn,0,buf+start,i-start+1)) { result = 5; goto done; }
+            if (!dispatch(ctx,fn,0,buf+start,i-start+1,0)) { result = 5; goto done; }
             start = i+1;
         }
         used += n;
@@ -165,6 +220,9 @@ static DWORD WINAPI runtimeThread(void *unused) {
 #define EXPORT(name, n) JS_SetPropertyStr(ctx,global,#name,JS_NewCFunction(ctx,name,#name,n))
     EXPORT(hostEnv,1);
     EXPORT(hostConfig,0);
+    EXPORT(hostDigest,1);
+    EXPORT(hostLoadCache,0);
+    EXPORT(hostSaveCache,1);
     EXPORT(hostStatus,1);
     EXPORT(hostWrite,1);
     EXPORT(hostGet,4);
