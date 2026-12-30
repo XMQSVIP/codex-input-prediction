@@ -1,6 +1,6 @@
 // All shell calls run on the launcher thread. The reader only posts status IDs.
 enum { TRAY_CLICK = WM_APP + 1, TRAY_STATUS };
-enum { CONNECTING, CONNECTED, ENHANCED, FALLBACK, DISABLED, DELAYED, UPDATE };
+enum { CONNECTING, CONNECTED, ENHANCED, FALLBACK, DISABLED, DELAYED };
 static const wchar_t *states[] = {
     L"正在连接 Codex…", L"已连接 · 增强优先", L"最近一次 · 增强模式",
     L"最近一次 · 普通模式 5.3", L"最近一次 · 供应商已关闭预测", L"尚未连接 · 请检查桌面版本"
@@ -8,11 +8,9 @@ static const wchar_t *states[] = {
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
 static int currentState;
-static BOOL hasUpdate;
 
 static void refreshIcon(DWORD action) {
-    swprintf(tray.szTip, ARRAYSIZE(tray.szTip), L"%ls\n%ls%ls", title, states[currentState],
-             hasUpdate ? L"\n有可用更新" : L"");
+    swprintf(tray.szTip, ARRAYSIZE(tray.szTip), L"%ls\n%ls", title, states[currentState]);
     if (Shell_NotifyIconW(action, &tray) && action == NIM_ADD) {
         tray.uVersion = NOTIFYICON_VERSION_4;
         Shell_NotifyIconW(NIM_SETVERSION, &tray);
@@ -28,18 +26,13 @@ static void showMenu(HWND window) {
     AppendMenuW(menu, MF_GRAYED, 0, L"Tab 填入草稿 · Esc 忽略");
     AppendMenuW(menu, MF_GRAYED, 0, L"Ctrl + Alt + P 切换当前窗口的预测");
     AppendMenuW(menu, MF_GRAYED, 0, L"退出 Codex 时自动关闭");
-    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, 1, hasUpdate ? L"有新版本 · 打开下载页…" : L"查看发行版本…");
     POINT point;
     GetCursorPos(&point);
     SetForegroundWindow(window);
-    UINT choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
-                                 point.x, point.y, 0, window, NULL);
+    TrackPopupMenu(menu, TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+                   point.x, point.y, 0, window, NULL);
     PostMessageW(window, WM_NULL, 0, 0);
     DestroyMenu(menu);
-    if (choice == 1)
-        ShellExecuteW(NULL, L"open", L"https://github.com/XMQSVIP/codex-input-prediction/releases",
-                      NULL, NULL, SW_SHOWNORMAL);
 }
 
 static LRESULT CALLBACK trayProc(HWND window, UINT message, WPARAM id, LPARAM event) {
@@ -53,8 +46,7 @@ static LRESULT CALLBACK trayProc(HWND window, UINT message, WPARAM id, LPARAM ev
                 LOWORD(event) == NIN_KEYSELECT) showMenu(window);
             return 0;
         case TRAY_STATUS:
-            if (id == UPDATE) hasUpdate = TRUE;
-            else if (id < ARRAYSIZE(states)) currentState = (int)id;
+            if (id < ARRAYSIZE(states)) currentState = (int)id;
             refreshIcon(NIM_MODIFY);
             return 0;
         case WM_TIMER:

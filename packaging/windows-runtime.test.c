@@ -31,7 +31,7 @@ int main(void) {
         "const hostDigest=s=>'digest-'+JSON.parse(s)[0]+'-'+JSON.parse(s)[3], hostLoadCache=()=>disk, hostSaveCache=s=>disk=s;"
         "const hostWrite=s=>sent.push(JSON.parse(s.slice(0,-1)));"
         "const hostStatus=s=>modes.push(s);"
-        "const hostEnv=s=>s==='CODEX_PREDICTION_UPDATES'?'0':undefined;"
+        "const hostEnv=()=>undefined;"
         "const hostGet=(...args)=>{requests.push(args);return true};"
         "let globalDefault='';const hostConfig=()=> globalDefault+'[model_providers.OpenAI]\\nbase_url=\"https://other.example/v1\"\\nexperimental_bearer_token=\"other-only\"\\n[model_providers.demo]\\nbase_url=\"https://relay.example/team/api\"\\nexperimental_bearer_token=\"test-only\"';"
         "const assert=(v,msg)=>{if(!v)throw Error(msg)};"
@@ -45,6 +45,7 @@ int main(void) {
     run(ctx,"send({method:'Runtime.executionContextCreated',params:{context:{id:42,origin:'app://-',auxData:{isDefault:true,frameId:'p'}}}});ack('Runtime.enable');");
     run(ctx,"ack('Runtime.addBinding');");
     run(ctx,"assert(sent[0].params.expression.includes('at most 240 characters'),'missing fallback');ack('Runtime.evaluate',{result:{value:'ready'}});");
+    run(ctx,"assert(modes.join(',')==='ready' && requests.length===0,'unexpected network request on startup');");
     run(ctx,"lookup('demo');assert(requests[0][1]==='https://relay.example/team/api/predictions/config?model=demo' && requests[0][2]==='test-only','configuration request');"
             "dispatch(requests.shift()[0],JSON.stringify({is_enabled:true,prompt:'预测',prediction_reasoning_effort:'high',catch_up_sample_rate:0.5}),200);");
     run(ctx,"const e=sent[0].params.expression;assert(e.includes('预测') && e.includes('high') && e.includes('catchUpRate') && e.includes('0.5') && !e.includes('test-only'),'dynamic delivery');ack('Runtime.evaluate');"

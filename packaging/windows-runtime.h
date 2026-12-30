@@ -145,7 +145,6 @@ HOST_FUNC(hostStatus) {
     } else if (!wcscmp(state,L"enhanced")) id = ENHANCED;
     else if (!wcscmp(state,L"fallback")) id = FALLBACK;
     else if (!wcscmp(state,L"disabled")) id = DISABLED;
-    else if (!wcscmp(state,L"update")) id = UPDATE;
     else return JS_UNDEFINED;
     PostMessageW(tray.hWnd, TRAY_STATUS, id, 0);
     return JS_UNDEFINED;

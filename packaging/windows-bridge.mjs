@@ -4,7 +4,6 @@ import { parse } from 'smol-toml';
 import { bridge } from '../scripts/composer-prediction/bridge.mjs';
 import { createConfigCache } from '../scripts/composer-prediction/cache.mjs';
 import { selectProvider, validModel } from '../scripts/composer-prediction/settings.mjs';
-import manifest from '../package.json' with { type: 'json' };
 
 const timers = new Map();
 let next = 0;
@@ -21,7 +20,7 @@ globalThis.AbortController = class {
 };
 globalThis.console = { error: () => {} };
 const pending = new Map();
-function get(url, key = '', thread = '') {
+function get(url, key, thread) {
   return new Promise((resolve) => {
     const id = ++next;
     const timeout = setTimeout(() => finish(null), 5000);
@@ -64,30 +63,11 @@ async function relayConfig(query, signal) {
   }
 }
 
-let checked = false;
-async function onReady() {
-  hostStatus('ready');
-  if (checked || hostEnv('CODEX_PREDICTION_UPDATES') === '0') return;
-  checked = true;
-  try {
-    const response = await get(
-      'https://api.github.com/repos/XMQSVIP/codex-input-prediction/releases/latest',
-    );
-    const tag = JSON.parse(response?.body)?.tag_name;
-    if (typeof tag !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(tag)) return;
-    const latest = tag.replace(/^v/, '').split('.').map(Number);
-    const current = manifest.version.split('.').map(Number);
-    const index = latest.findIndex((n, i) => n !== current[i]);
-    if (index >= 0 && latest[index] > current[index]) hostStatus('update');
-  } catch {
-    /* Update notifications are optional. */
-  }
-}
 const controller = bridge({
   expression: RENDERER_SOURCE,
   write: hostWrite,
   onMode: hostStatus,
-  onReady,
+  onReady: () => hostStatus('ready'),
   relayConfig,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 });

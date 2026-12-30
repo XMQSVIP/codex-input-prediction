@@ -3,7 +3,6 @@
 @interface Launcher : NSObject <NSApplicationDelegate>
 @property(nonatomic, strong) NSStatusItem *item;
 @property(nonatomic, strong) NSMenuItem *status;
-@property(nonatomic, strong) NSMenuItem *releases;
 @property(nonatomic, strong) NSTask *task;
 @property(nonatomic, strong) NSMutableString *buffer;
 @end
@@ -16,9 +15,6 @@
     [NSApp activateIgnoringOtherApps:YES];
     [alert runModal];
     [NSApp terminate:nil];
-}
-- (void)openReleases:(id)sender {
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://github.com/XMQSVIP/codex-input-prediction/releases"]];
 }
 - (void)receive:(NSString *)text {
     [self.buffer appendString:text];
@@ -34,10 +30,6 @@
         if (states[line]) {
             self.status.title = states[line];
             self.item.button.toolTip = states[line];
-        }
-        if ([line isEqual:@"update"]) {
-            self.releases.title = @"有新版本 · 打开下载页…";
-            self.item.button.title = @"预测 ↑";
         }
     }
 }
@@ -71,8 +63,6 @@
     [menu addItemWithTitle:@"⌘⌥P 开关当前窗口的预测" action:nil keyEquivalent:@""];
     [menu addItemWithTitle:@"每次预测额外消耗模型额度" action:nil keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
-    self.releases = [menu addItemWithTitle:@"查看发行版本…" action:@selector(openReleases:) keyEquivalent:@""];
-    self.releases.target = self;
     [menu addItemWithTitle:@"退出 Codex 时自动关闭" action:nil keyEquivalent:@""];
     self.item.menu = menu;
     self.task = [NSTask new];

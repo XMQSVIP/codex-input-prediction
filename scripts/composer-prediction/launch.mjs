@@ -1,5 +1,4 @@
 import { bridge } from './bridge.mjs';
-import manifest from '../../package.json' with { type: 'json' };
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -19,27 +18,6 @@ export function connect(child, onReady = () => {}, onMode = () => {}) {
   writer.once('error', close);
   reader.once('error', close);
   reader.setEncoding('utf8').on('data', read);
-}
-
-let checked = false;
-async function checkRelease(report) {
-  if (checked || process.env.CODEX_PREDICTION_UPDATES === '0') return;
-  checked = true;
-  try {
-    const response = await fetch('https://api.github.com/repos/XMQSVIP/codex-input-prediction/releases/latest', {
-      redirect: 'error',
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!response.ok) return;
-    const tag = (await response.json()).tag_name;
-    if (typeof tag !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(tag)) return;
-    const parts = tag.replace(/^v/, '').split('.').map(Number);
-    const current = manifest.version.split('.').map(Number);
-    const index = parts.findIndex((n, i) => n !== current[i]);
-    if (index >= 0 && parts[index] > current[index]) report('update');
-  } catch {
-    // Offline launches and repositories without releases need no notification.
-  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -81,7 +59,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     ready = true;
     if (gui) {
       console.log('ready');
-      void checkRelease(console.log);
       return;
     }
     console.log('输入预测已连接。Tab 填入草稿，Esc 忽略，⌘⌥P 切换此窗口的预测。');
